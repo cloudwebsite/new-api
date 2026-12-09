@@ -796,6 +796,89 @@ func modelSquareDataVendors(t *testing.T) []model.PricingVendor {
 	return response.Vendors
 }
 
+func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
+	withSelfUseModeEnabled(t)
+	originalGroups := setting.UserUsableGroups2JSONString()
+	originalRatios := ratio_setting.GroupRatio2JSONString()
+	catalogPrev := *operation_setting.GetPublicModelCatalogSetting()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalRatios))
+		*operation_setting.GetPublicModelCatalogSetting() = catalogPrev
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
+
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.Create(&[]model.Vendor{
+		{Id: 11, Name: "VendorA"},
+		{Id: 22, Name: "VendorB"},
+	}).Error)
+	require.NoError(t, db.Create(&[]model.Model{
+		{ModelName: "zz-pricing-a", VendorID: 11, Status: 1},
+		{ModelName: "zz-pricing-b", VendorID: 22, Status: 1},
+	}).Error)
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Group: "default", Model: "zz-pricing-a", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "zz-pricing-b", ChannelId: 1, Enabled: true},
+	}).Error)
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+
+	catalog := operation_setting.GetPublicModelCatalogSetting()
+	catalog.Enabled = true
+	catalog.VendorIDs = []int{11}
+
+	guest := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
+	require.Contains(t, guest, "zz-pricing-a")
+	assert.NotContains(t, guest, "zz-pricing-b")
+
+	memberRecorder := httptest.NewRecorder()
+	memberCtx, _ := gin.CreateTestContext(memberRecorder)
+	memberCtx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	memberCtx.Set("id", 42)
+	common.SetContextKey(memberCtx, constant.ContextKeyUserGroup, "default")
+	GetPricing(memberCtx)
+	require.Equal(t, http.StatusOK, memberRecorder.Code)
+	var memberPayload struct {
+		Success bool            `json:"success"`
+		Data    []model.Pricing `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(memberRecorder.Body.Bytes(), &memberPayload))
+	require.True(t, memberPayload.Success)
+	member := pricingByModelName(memberPayload.Data)
+	require.Contains(t, member, "zz-pricing-a")
+	require.Contains(t, member, "zz-pricing-b")
+
+	tokenRecorder := httptest.NewRecorder()
+	tokenCtx, _ := gin.CreateTestContext(tokenRecorder)
+	tokenCtx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	tokenCtx.Set("token_id", 7)
+	tokenCtx.Set("id", 42)
+	common.SetContextKey(tokenCtx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenGroup, "default")
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenModelLimitEnabled, true)
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenModelLimit, map[string]bool{
+		"zz-pricing-b": true,
+	})
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenVendorLimitEnabled, true)
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenVendorLimit, map[int]bool{
+		22: true,
+	})
+	GetPricing(tokenCtx)
+	require.Equal(t, http.StatusOK, tokenRecorder.Code)
+	var tokenPayload struct {
+		Success bool            `json:"success"`
+		Data    []model.Pricing `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(tokenRecorder.Body.Bytes(), &tokenPayload))
+	require.True(t, tokenPayload.Success)
+	tokenPricing := pricingByModelName(tokenPayload.Data)
+	assert.NotContains(t, tokenPricing, "zz-pricing-a")
+	require.Contains(t, tokenPricing, "zz-pricing-b")
+	require.Len(t, tokenPricing, 1)
+}
+
 func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Log{}, &model.AuditLog{}, &model.UserSession{}, &model.TwoFA{}, &model.PasskeyCredential{}))

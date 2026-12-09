@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -76,12 +77,86 @@ func vendorsUsedByPricing(vendors []model.PricingVendor, pricing []model.Pricing
 	return out
 }
 
+// filterPricingByTokenLimits 与 ListModels 同源：非空的模型限制 / 厂商白名单取交集。
+func filterPricingByTokenLimits(c *gin.Context, pricing []model.Pricing) []model.Pricing {
+	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
+	var tokenModelLimit map[string]bool
+	if modelLimitEnable {
+		s, ok := common.GetContextKey(c, constant.ContextKeyTokenModelLimit)
+		if ok {
+			tokenModelLimit, _ = s.(map[string]bool)
+		}
+		if tokenModelLimit == nil {
+			tokenModelLimit = map[string]bool{}
+		}
+	}
+	vendorLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled)
+	var tokenVendorLimit map[int]bool
+	if vendorLimitEnable {
+		s, ok := common.GetContextKey(c, constant.ContextKeyTokenVendorLimit)
+		if ok {
+			tokenVendorLimit, _ = s.(map[int]bool)
+		}
+		if tokenVendorLimit == nil {
+			tokenVendorLimit = map[int]bool{}
+		}
+	}
+	if !modelLimitEnable && !vendorLimitEnable {
+		return pricing
+	}
+	filtered := make([]model.Pricing, 0, len(pricing))
+	for _, item := range pricing {
+		if modelLimitEnable {
+			matchingName := ratio_setting.RoutingMatchModelName(item.ModelName)
+			if !tokenModelLimit[item.ModelName] && !tokenModelLimit[matchingName] {
+				continue
+			}
+		}
+		if vendorLimitEnable && !middleware.TokenVendorLimitAllows(tokenVendorLimit, item.ModelName) {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered
+}
+
+// pricingUsableGroupsForToken 把可用分组收窄到该密钥实际作用的 owner 分组。
+func pricingUsableGroupsForToken(c *gin.Context, fullUsable map[string]string) (map[string]string, error) {
+	groups, err := getModelListGroups(c)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(groups.ownerGroups))
+	for _, group := range groups.ownerGroups {
+		if desc, ok := fullUsable[group]; ok {
+			out[group] = desc
+			continue
+		}
+		if group != "" {
+			out[group] = group
+		}
+	}
+	return out, nil
+}
+
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
+	tokenID := c.GetInt("token_id")
+	if tokenID > 0 {
+		tokenUsable, err := pricingUsableGroupsForToken(c, usableGroup)
+		if err != nil {
+			common.ApiErrorT(c, "get user group failed")
+			return
+		}
+		usableGroup = tokenUsable
+	}
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
-	// 未登录（无有效会话用户）时套无密钥专用厂商白名单。
-	if c.GetInt("id") == 0 && operation_setting.IsPublicModelCatalogEnabled() {
+	if tokenID > 0 {
+		// 带业务 API 密钥：与 /v1/models 同源收窄，不套匿名访客白名单。
+		pricing = filterPricingByTokenLimits(c, pricing)
+	} else if c.GetInt("id") == 0 && operation_setting.IsPublicModelCatalogEnabled() {
+		// 未登录且无密钥：套系统无密钥专用厂商白名单。
 		pricing = filterPricingByPublicVendors(pricing, operation_setting.GetPublicModelCatalogVendorIDSet())
 	}
 	// Order against real names (manual pins + usage totals), then mask the

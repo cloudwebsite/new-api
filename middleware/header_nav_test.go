@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,6 +242,87 @@ func TestHeaderNavModulePublicOrUserAuthRequiresLoginForLegacyDisabledModule(t *
 	recorder := performHeaderNavRequest(t, HeaderNavModulePublicOrUserAuth("pricing"), false)
 
 	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+}
+
+func TestPromotePricingRelayAPIKeyCopiesAlternateHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*http.Request)
+	}{
+		{name: "x-api-key", mutate: func(r *http.Request) { r.Header.Set("x-api-key", "sk-from-x-api-key") }},
+		{name: "x-goog-api-key", mutate: func(r *http.Request) { r.Header.Set("x-goog-api-key", "sk-from-goog") }},
+		{name: "query key", mutate: func(r *http.Request) { r.URL.RawQuery = "key=sk-from-query" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+			tc.mutate(ctx.Request)
+			require.True(t, promotePricingRelayAPIKey(ctx))
+			assert.True(t, strings.HasPrefix(ctx.GetHeader("Authorization"), "Bearer sk-"))
+		})
+	}
+
+	t.Run("authorization already set", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+		ctx.Request.Header.Set("Authorization", "Bearer already")
+		ctx.Request.Header.Set("x-api-key", "sk-ignored")
+		assert.False(t, promotePricingRelayAPIKey(ctx))
+		assert.Equal(t, "Bearer already", ctx.GetHeader("Authorization"))
+	})
+}
+
+func TestPricingAuthUsesTokenAuthForBusinessKeyAndHeaderNavOtherwise(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	withHeaderNavModules(t, "")
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	t.Setenv("LOG_SQL_DSN", "")
+	require.NoError(t, model.InitLogDB())
+
+	user := createMiddlewarePATUser(t, "pricing-auth-user", "pricing-auth-pat")
+	key := "pricingauthkey0123456789abcdefghijklmnopqrstuvwxy"
+	require.NoError(t, model.DB.Create(&model.Token{
+		UserId: user.Id, Key: key, Name: "pricing key", Status: common.TokenStatusEnabled,
+		ExpiredTime: -1, UnlimitedQuota: true,
+	}).Error)
+
+	handled := false
+	var gotTokenID, gotUserID int
+	router := gin.New()
+	router.GET("/api/pricing", PricingAuth(), func(c *gin.Context) {
+		handled = true
+		gotTokenID = c.GetInt("token_id")
+		gotUserID = c.GetInt("id")
+		c.JSON(http.StatusOK, gin.H{"success": true})
+	})
+
+	anon := httptest.NewRecorder()
+	router.ServeHTTP(anon, httptest.NewRequest(http.MethodGet, "/api/pricing", nil))
+	require.Equal(t, http.StatusOK, anon.Code)
+	assert.True(t, handled)
+	assert.Equal(t, 0, gotTokenID)
+
+	handled = false
+	gotTokenID, gotUserID = 0, 0
+	withKey := httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	withKey.Header.Set("x-api-key", "sk-"+key)
+	keyRecorder := httptest.NewRecorder()
+	router.ServeHTTP(keyRecorder, withKey)
+	require.Equal(t, http.StatusOK, keyRecorder.Code)
+	assert.True(t, handled)
+	assert.NotZero(t, gotTokenID)
+	assert.Equal(t, user.Id, gotUserID)
+
+	bad := httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	bad.Header.Set("Authorization", "Bearer sk-not-a-real-token-value-xxxxxxxxxxxxxxxx")
+	badRecorder := httptest.NewRecorder()
+	router.ServeHTTP(badRecorder, bad)
+	assert.Equal(t, http.StatusUnauthorized, badRecorder.Code)
 }
 
 func TestHeaderNavPublicRouteRejectsExpiredInternalAccessToken(t *testing.T) {

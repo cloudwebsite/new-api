@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -125,6 +127,46 @@ func HeaderNavModuleAuth(module string) gin.HandlerFunc {
 
 		TryUserAuth()(c)
 	}
+}
+
+// PricingAuth 定价目录三态鉴权：业务 API 密钥 / 控制台登录（JWT·PAT）/ 匿名。
+// 显式业务密钥无效时 401；未带密钥时仍可匿名或走会话（由 HeaderNavModuleAuth 决定）。
+func PricingAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if promotePricingRelayAPIKey(c) {
+			TokenAuth()(c)
+			return
+		}
+		raw, ok := authorizationToken(c.GetHeader("Authorization"))
+		if ok {
+			_, internal, _ := service.ParseDashboardAccessToken(raw)
+			if !internal && !strings.HasPrefix(raw, model.AccessTokenPrefix) {
+				TokenAuth()(c)
+				return
+			}
+		}
+		HeaderNavModuleAuth("pricing")(c)
+	}
+}
+
+// promotePricingRelayAPIKey 把 Anthropic/Gemini 风格密钥提升为 Authorization，供 TokenAuth 复用。
+func promotePricingRelayAPIKey(c *gin.Context) bool {
+	if strings.TrimSpace(c.GetHeader("Authorization")) != "" {
+		return false
+	}
+	if key := strings.TrimSpace(c.GetHeader("x-api-key")); key != "" {
+		c.Request.Header.Set("Authorization", "Bearer "+key)
+		return true
+	}
+	if key := strings.TrimSpace(c.GetHeader("x-goog-api-key")); key != "" {
+		c.Request.Header.Set("Authorization", "Bearer "+key)
+		return true
+	}
+	if key := strings.TrimSpace(c.Query("key")); key != "" {
+		c.Request.Header.Set("Authorization", "Bearer "+key)
+		return true
+	}
+	return false
 }
 
 func HeaderNavModulePublicOrUserAuth(module string) gin.HandlerFunc {
