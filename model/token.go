@@ -376,7 +376,8 @@ func (token *Token) GetVendorLimits() []int {
 			continue
 		}
 		id, err := strconv.Atoi(part)
-		if err != nil || id <= 0 {
+		// 0 表示未挂厂商；负 ID 是定价展示用的默认厂商（见 pricing_default）。
+		if err != nil || id == 0 {
 			continue
 		}
 		ids = append(ids, id)

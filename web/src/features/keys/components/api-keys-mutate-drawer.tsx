@@ -73,7 +73,7 @@ import {
 } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
-import { getVendors } from '@/features/models/api'
+import { getPricing } from '@/features/pricing/api'
 
 import {
   createApiKey,
@@ -138,9 +138,10 @@ export function ApiKeysMutateDrawer({
     staleTime: 0,
   })
 
-  const { data: vendorsData } = useQuery({
-    queryKey: ['vendors-for-api-key'],
-    queryFn: async () => requireServerSuccess(await getVendors({ page_size: 1000 })),
+  // 与定价页同源：含默认展示厂商（负 ID），且普通用户可读 /api/pricing。
+  const { data: pricingData } = useQuery({
+    queryKey: ['pricing-vendors-for-api-key'],
+    queryFn: async () => requireServerSuccess(await getPricing()),
     enabled: open,
     staleTime: 60_000,
   })
@@ -184,14 +185,20 @@ export function ApiKeysMutateDrawer({
     modelSource === 'token' && isUpdate
       ? tokenModelsData?.data || []
       : modelsData?.data || []
-  const vendorOptions = useMemo(
-    () =>
-      (vendorsData?.data?.items || []).map((vendor) => ({
+  const vendorOptions = useMemo(() => {
+    const used = new Set(
+      (pricingData?.data || [])
+        .map((model) => model.vendor_id)
+        .filter((id): id is number => typeof id === 'number' && id !== 0)
+    )
+    return (pricingData?.vendors || [])
+      .filter((vendor) => used.has(vendor.id))
+      .map((vendor) => ({
         label: vendor.name,
         value: String(vendor.id),
-      })),
-    [vendorsData]
-  )
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  }, [pricingData])
   const groups = useMemo<ApiKeyGroupOption[]>(
     () =>
       Object.entries(groupsData?.data || {}).map(([key, info]) => ({

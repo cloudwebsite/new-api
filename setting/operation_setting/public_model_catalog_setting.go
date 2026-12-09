@@ -40,7 +40,8 @@ func GetPublicModelCatalogVendorIDSet() map[int]bool {
 	ids := publicModelCatalogSetting.VendorIDs
 	out := make(map[int]bool, len(ids))
 	for _, id := range ids {
-		if id > 0 {
+		// 负 ID 为定价默认展示厂商，须纳入匿名目录白名单。
+		if id != 0 {
 			out[id] = true
 		}
 	}
@@ -64,8 +65,8 @@ func ValidatePublicModelCatalogOption(key, value string) error {
 			return common.NewMessage("Invalid public model catalog vendor ids")
 		}
 		for _, id := range ids {
-			if id <= 0 {
-				return fmt.Errorf("public model catalog vendor id must be positive")
+			if id == 0 {
+				return fmt.Errorf("public model catalog vendor id must be non-zero")
 			}
 		}
 		return nil

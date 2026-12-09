@@ -25,7 +25,7 @@ import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { getVendors } from '@/features/models/api'
+import { getPricing } from '@/features/pricing/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { SettingsSection } from '../components/settings-section'
@@ -44,7 +44,8 @@ function parseVendorIds(raw: string): string[] {
     if (!Array.isArray(parsed)) return []
     return parsed
       .map((id) => Number(id))
-      .filter((id) => Number.isInteger(id) && id > 0)
+      // 负 ID 为定价默认展示厂商，与 /api/pricing 同源。
+      .filter((id) => Number.isInteger(id) && id !== 0)
       .map(String)
   } catch {
     return []
@@ -85,21 +86,26 @@ export function PublicModelCatalogSection({
     })
   }, [defaultValues])
 
-  const { data: vendorsData } = useQuery({
-    queryKey: ['vendors-public-catalog'],
-    queryFn: async () =>
-      requireServerSuccess(await getVendors({ page_size: 1000 })),
+  const { data: pricingData } = useQuery({
+    queryKey: ['pricing-vendors-public-catalog'],
+    queryFn: async () => requireServerSuccess(await getPricing()),
     staleTime: 60_000,
   })
 
-  const vendorOptions = useMemo(
-    () =>
-      (vendorsData?.data?.items || []).map((vendor) => ({
+  const vendorOptions = useMemo(() => {
+    const used = new Set(
+      (pricingData?.data || [])
+        .map((model) => model.vendor_id)
+        .filter((id): id is number => typeof id === 'number' && id !== 0)
+    )
+    return (pricingData?.vendors || [])
+      .filter((vendor) => used.has(vendor.id))
+      .map((vendor) => ({
         label: vendor.name,
         value: String(vendor.id),
-      })),
-    [vendorsData]
-  )
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  }, [pricingData])
 
   const currentVendorIdsJson = JSON.stringify(
     vendorIds.map(Number).sort((a, b) => a - b)

@@ -74,22 +74,19 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
             data: { groups: ['vip', 'default'], max_count: 3 },
           },
         }
-      case '/api/vendors/':
+      case '/api/pricing':
         return {
           data: {
             success: true,
-            data: { items: [], total: 0, page: 1, page_size: 1000 },
+            data: [],
+            vendors: [],
+            group_ratio: {},
+            usable_group: {},
+            supported_endpoint: {},
+            auto_groups: [],
           },
         }
       default:
-        if (typeof url === 'string' && url.startsWith('/api/vendors')) {
-          return {
-            data: {
-              success: true,
-              data: { items: [], total: 0, page: 1, page_size: 1000 },
-            },
-          }
-        }
         throw new Error(`Unexpected GET ${url}`)
     }
   }

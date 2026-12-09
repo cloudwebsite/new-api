@@ -56,6 +56,26 @@ func filterPricingByPublicVendors(pricing []model.Pricing, allowed map[int]bool)
 	return filtered
 }
 
+// vendorsUsedByPricing 只保留当前定价行实际引用的厂商（含负 ID 展示厂商）。
+func vendorsUsedByPricing(vendors []model.PricingVendor, pricing []model.Pricing) []model.PricingVendor {
+	used := make(map[int]struct{}, len(pricing))
+	for _, item := range pricing {
+		if item.VendorID != 0 {
+			used[item.VendorID] = struct{}{}
+		}
+	}
+	if len(used) == 0 {
+		return []model.PricingVendor{}
+	}
+	out := make([]model.PricingVendor, 0, len(used))
+	for _, vendor := range vendors {
+		if _, ok := used[vendor.ID]; ok {
+			out = append(out, vendor)
+		}
+	}
+	return out
+}
+
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
@@ -67,7 +87,8 @@ func GetPricing(c *gin.Context) {
 	// Order against real names (manual pins + usage totals), then mask the
 	// returned names so they match the masked pricing rows.
 	order := service.BuildModelSquareOrder(pricing)
-	pricing, vendors := service.ApplyModelMaskToPricing(pricing, model.GetVendors())
+	vendors := vendorsUsedByPricing(model.GetVendors(), pricing)
+	pricing, vendors = service.ApplyModelMaskToPricing(pricing, vendors)
 	order = service.ApplyModelMaskToModelSquareOrder(order)
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {

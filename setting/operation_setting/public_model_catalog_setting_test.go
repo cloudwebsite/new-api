@@ -14,6 +14,7 @@ func TestValidatePublicModelCatalogOption(t *testing.T) {
 
 	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[]"))
 	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[1,2]"))
+	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[-1012,1]"))
 	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[0]"))
 	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "not-json"))
 	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.unknown", "x"))
@@ -27,9 +28,9 @@ func TestPublicModelCatalogVendorIDSet(t *testing.T) {
 
 	setting := GetPublicModelCatalogSetting()
 	setting.Enabled = true
-	setting.VendorIDs = []int{1, 0, 2, 2}
+	setting.VendorIDs = []int{1, 0, 2, 2, -1012}
 	assert.True(t, IsPublicModelCatalogEnabled())
-	assert.Equal(t, map[int]bool{1: true, 2: true}, GetPublicModelCatalogVendorIDSet())
+	assert.Equal(t, map[int]bool{1: true, 2: true, -1012: true}, GetPublicModelCatalogVendorIDSet())
 
 	setting.Enabled = false
 	setting.VendorIDs = nil

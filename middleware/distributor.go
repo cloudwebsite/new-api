@@ -675,7 +675,8 @@ func TokenVendorLimitAllows(limit map[int]bool, modelName string) bool {
 	if vendorID == 0 {
 		vendorID = model.GetModelVendorID(ratio_setting.RoutingMatchModelName(realName))
 	}
-	return vendorID > 0 && limit[vendorID]
+	// 负 ID 为定价默认展示厂商，与 /api/pricing 同源，白名单须一并认。
+	return vendorID != 0 && limit[vendorID]
 }
 
 // 修复 #4834: GET /v1/video/generations/:task_id && /v1/video/:task_id 此前不解析 model，
