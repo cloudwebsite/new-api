@@ -16,10 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, notFound } from '@tanstack/react-router'
 
 import { Home } from '@/features/home'
+import { isHomePageEnabled } from '@/lib/site-entry'
+import { ensureStatus } from '@/lib/status-query'
 
 export const Route = createFileRoute('/')({
+  beforeLoad: async ({ context }) => {
+    const status = await ensureStatus(context.queryClient).catch(() => null)
+    if (!isHomePageEnabled(status as Record<string, unknown> | null)) {
+      throw notFound()
+    }
+  },
   component: Home,
 })

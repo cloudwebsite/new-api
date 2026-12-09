@@ -1,0 +1,347 @@
+package service
+
+import (
+	"sort"
+	"strings"
+	"unicode"
+
+	"github.com/MoeForge/moego/ojson"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+)
+
+// ClientFacingModelName returns the model name shown to end users and API tokens.
+func ClientFacingModelName(realName string) string {
+	return MaskModelID(realName)
+}
+
+// RewriteResponseModelJSON sets the top-level model field to the client-facing name.
+func RewriteResponseModelJSON(data []byte, realOriginModel string) []byte {
+	if !operation_setting.IsModelMaskEnabled() || len(data) == 0 {
+		return data
+	}
+	facing := ClientFacingModelName(realOriginModel)
+	if facing == "" {
+		return data
+	}
+	patched, err := ojson.SetBytes(data, "model", facing)
+	if err != nil || patched == nil {
+		return data
+	}
+	return patched
+}
+
+// RewriteResponseModelJSONString is RewriteResponseModelJSON for SSE payload strings.
+func RewriteResponseModelJSONString(data string, realOriginModel string) string {
+	if !operation_setting.IsModelMaskEnabled() || data == "" {
+		return data
+	}
+	return string(RewriteResponseModelJSON([]byte(data), realOriginModel))
+}
+
+// ApplyModelMaskToPricing returns user-facing copies of pricing rows and vendors.
+func ApplyModelMaskToPricing(pricing []model.Pricing, vendors []model.PricingVendor) ([]model.Pricing, []model.PricingVendor) {
+	if !operation_setting.IsModelMaskEnabled() {
+		return pricing, vendors
+	}
+	maskedPricing := make([]model.Pricing, len(pricing))
+	usedVendorIDs := make(map[int]struct{}, len(pricing))
+	for i, item := range pricing {
+		item.ModelName = MaskModelID(item.ModelName)
+		item.Description = MaskVendorText(item.Description)
+		item.Tags = MaskVendorText(item.Tags)
+		item.Icon = MaskIconKey(item.Icon)
+		item.OwnerBy = MaskVendorText(item.OwnerBy)
+		if item.VendorID == -1012 {
+			item.VendorID = 0
+		} else if item.VendorID != 0 {
+			usedVendorIDs[item.VendorID] = struct{}{}
+		}
+		maskedPricing[i] = item
+	}
+	maskedVendors := make([]model.PricingVendor, 0, len(vendors))
+	for _, vendor := range vendors {
+		if vendor.ID == -1012 {
+			continue
+		}
+		if _, ok := usedVendorIDs[vendor.ID]; !ok {
+			continue
+		}
+		vendor.Name = MaskVendorText(vendor.Name)
+		vendor.Description = MaskVendorText(vendor.Description)
+		vendor.Icon = MaskIconKey(vendor.Icon)
+		if strings.TrimSpace(vendor.Name) == "" {
+			continue
+		}
+		maskedVendors = append(maskedVendors, vendor)
+	}
+	return maskedPricing, maskedVendors
+}
+
+func init() {
+	// Mask user-facing log model names on read so the database keeps real names
+	// for admin search and settlement diagnostics.
+	model.UserFacingModelNameHook = ClientFacingModelName
+}
+
+type modelMaskCompiledRule struct {
+	Keyword string
+	Replace string
+	Scope   string
+}
+
+func enabledModelMaskRules(scope string) []modelMaskCompiledRule {
+	rules := operation_setting.EffectiveModelMaskRules()
+	compiled := make([]modelMaskCompiledRule, 0, len(rules))
+	for _, rule := range rules {
+		if !rule.Enabled {
+			continue
+		}
+		if scope != "" && rule.Scope != scope {
+			continue
+		}
+		keyword := strings.TrimSpace(rule.Keyword)
+		if keyword == "" {
+			continue
+		}
+		compiled = append(compiled, modelMaskCompiledRule{
+			Keyword: keyword,
+			Replace: rule.Replace,
+			Scope:   rule.Scope,
+		})
+	}
+	sort.SliceStable(compiled, func(i, j int) bool {
+		if len(compiled[i].Keyword) != len(compiled[j].Keyword) {
+			return len(compiled[i].Keyword) > len(compiled[j].Keyword)
+		}
+		return strings.ToLower(compiled[i].Keyword) < strings.ToLower(compiled[j].Keyword)
+	})
+	return compiled
+}
+
+// MaskModelID applies model-id boundary replacement for user-facing names.
+func MaskModelID(name string) string {
+	if !operation_setting.IsModelMaskEnabled() {
+		return name
+	}
+	return applyModelIDRules(name, enabledModelMaskRules(operation_setting.ModelMaskScopeModelID), false)
+}
+
+// UnmaskModelID reverses model-id replacement for routing. Returns the real name
+// and whether a masked name was resolved.
+func UnmaskModelID(name string) (string, bool) {
+	if !operation_setting.IsModelMaskEnabled() {
+		return name, false
+	}
+	rules := enabledModelMaskRules(operation_setting.ModelMaskScopeModelID)
+	// Reverse mapping: prefer longer replacements first.
+	type pair struct {
+		from string
+		to   string
+	}
+	pairs := make([]pair, 0, len(rules))
+	for _, rule := range rules {
+		if strings.TrimSpace(rule.Replace) == "" {
+			continue
+		}
+		pairs = append(pairs, pair{from: rule.Replace, to: rule.Keyword})
+	}
+	sort.SliceStable(pairs, func(i, j int) bool {
+		if len(pairs[i].from) != len(pairs[j].from) {
+			return len(pairs[i].from) > len(pairs[j].from)
+		}
+		return strings.ToLower(pairs[i].from) < strings.ToLower(pairs[j].from)
+	})
+	for _, p := range pairs {
+		next, changed := replaceModelIDBoundaryOnce(name, p.from, p.to)
+		if changed {
+			return next, true
+		}
+	}
+	return name, false
+}
+
+// IsMaskedKeywordModel reports whether the client used a real keyword that must
+// be rejected while masking is enabled.
+func IsMaskedKeywordModel(name string) bool {
+	if !operation_setting.IsModelMaskEnabled() {
+		return false
+	}
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return false
+	}
+	for _, rule := range enabledModelMaskRules(operation_setting.ModelMaskScopeModelID) {
+		if strings.EqualFold(trimmed, rule.Keyword) {
+			return true
+		}
+		if modelIDContainsKeywordBoundary(trimmed, rule.Keyword) {
+			return true
+		}
+	}
+	return false
+}
+
+// MaskVendorText replaces vendor-facing substrings (owned_by, names, descriptions).
+func MaskVendorText(text string) string {
+	if !operation_setting.IsModelMaskEnabled() {
+		return text
+	}
+	return applySubstringRulesOnce(text, enabledModelMaskRules(operation_setting.ModelMaskScopeVendorText))
+}
+
+// MaskIconKey clears or replaces icon keys.
+func MaskIconKey(icon string) string {
+	if !operation_setting.IsModelMaskEnabled() {
+		return icon
+	}
+	return applySubstringRulesOnce(icon, enabledModelMaskRules(operation_setting.ModelMaskScopeIcon))
+}
+
+func applyModelIDRules(name string, rules []modelMaskCompiledRule, reverse bool) string {
+	for _, rule := range rules {
+		from, to := rule.Keyword, rule.Replace
+		if reverse {
+			from, to = rule.Replace, rule.Keyword
+		}
+		if strings.TrimSpace(from) == "" {
+			continue
+		}
+		next, changed := replaceModelIDBoundaryOnce(name, from, to)
+		if changed {
+			return next
+		}
+	}
+	return name
+}
+
+func replaceModelIDBoundaryOnce(name, from, to string) (string, bool) {
+	if name == "" || from == "" {
+		return name, false
+	}
+	lowerName := strings.ToLower(name)
+	lowerFrom := strings.ToLower(from)
+	if lowerName == lowerFrom {
+		return to, true
+	}
+	idx := strings.Index(lowerName, lowerFrom)
+	for idx >= 0 {
+		end := idx + len(from)
+		if modelIDBoundaryOK(name, idx, end) {
+			return name[:idx] + to + name[end:], true
+		}
+		next := strings.Index(lowerName[idx+1:], lowerFrom)
+		if next < 0 {
+			break
+		}
+		idx = idx + 1 + next
+	}
+	return name, false
+}
+
+func modelIDContainsKeywordBoundary(name, keyword string) bool {
+	_, ok := replaceModelIDBoundaryOnce(name, keyword, keyword)
+	return ok
+}
+
+func modelIDBoundaryOK(name string, start, end int) bool {
+	if start > 0 {
+		prev := rune(name[start-1])
+		if prev != '-' && prev != '/' {
+			return false
+		}
+	}
+	if end < len(name) {
+		next := rune(name[end])
+		if next != '-' && next != '/' {
+			return false
+		}
+	}
+	return true
+}
+
+func applySubstringRulesOnce(text string, rules []modelMaskCompiledRule) string {
+	if text == "" || len(rules) == 0 {
+		return text
+	}
+	type span struct {
+		start int
+		end   int
+		to    string
+	}
+	lower := strings.ToLower(text)
+	chosen := make([]span, 0)
+	occupied := make([]bool, len(text))
+	for _, rule := range rules {
+		from := strings.ToLower(rule.Keyword)
+		if from == "" {
+			continue
+		}
+		searchFrom := 0
+		for {
+			idx := strings.Index(lower[searchFrom:], from)
+			if idx < 0 {
+				break
+			}
+			start := searchFrom + idx
+			end := start + len(rule.Keyword)
+			if overlapsOccupied(occupied, start, end) {
+				searchFrom = start + 1
+				continue
+			}
+			// Short vendor tokens like "o1" are model-id only; vendor_text rules
+			// already exclude them via scope. Keep letter-boundary safety for
+			// very short keywords in vendor text.
+			if len(from) <= 2 && !vendorSubstringBoundaryOK(text, start, end) {
+				searchFrom = start + 1
+				continue
+			}
+			for i := start; i < end && i < len(occupied); i++ {
+				occupied[i] = true
+			}
+			chosen = append(chosen, span{start: start, end: end, to: rule.Replace})
+			searchFrom = end
+		}
+	}
+	if len(chosen) == 0 {
+		return text
+	}
+	sort.Slice(chosen, func(i, j int) bool { return chosen[i].start < chosen[j].start })
+	var b strings.Builder
+	cursor := 0
+	for _, s := range chosen {
+		if s.start < cursor {
+			continue
+		}
+		b.WriteString(text[cursor:s.start])
+		b.WriteString(s.to)
+		cursor = s.end
+	}
+	b.WriteString(text[cursor:])
+	return b.String()
+}
+
+func overlapsOccupied(occupied []bool, start, end int) bool {
+	for i := start; i < end && i < len(occupied); i++ {
+		if occupied[i] {
+			return true
+		}
+	}
+	return false
+}
+
+func vendorSubstringBoundaryOK(text string, start, end int) bool {
+	if start > 0 {
+		prev := rune(text[start-1])
+		if unicode.IsLetter(prev) || unicode.IsDigit(prev) {
+			return false
+		}
+	}
+	if end < len(text) {
+		next := rune(text[end])
+		if unicode.IsLetter(next) || unicode.IsDigit(next) {
+			return false
+		}
+	}
+	return true
+}

@@ -29,8 +29,13 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SystemUpdateAction } from '@/features/system-update/system-update-action'
 import { useNotifications } from '@/hooks/use-notifications'
+import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
+import {
+  denyUnauthenticatedConsoleAccess,
+  resolveHomeHref,
+} from '@/lib/site-entry'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -69,7 +74,7 @@ export function PublicHeader(props: PublicHeaderProps) {
     showLanguageSwitcher = true,
     logo: customLogo,
     siteName: customSiteName,
-    homeUrl = '/',
+    homeUrl: homeUrlProp,
     showAuthButtons = true,
     showNotifications = true,
   } = props
@@ -83,6 +88,7 @@ export function PublicHeader(props: PublicHeaderProps) {
   const [authPromptSecondsLeft, setAuthPromptSecondsLeft] =
     useState(AUTH_PROMPT_SECONDS)
   const { auth } = useAuthStore()
+  const { status } = useStatus()
   const {
     systemName,
     logo: systemLogo,
@@ -96,6 +102,15 @@ export function PublicHeader(props: PublicHeaderProps) {
 
   const user = auth.user
   const isAuthenticated = !!user
+  const loginPathCustomized = status?.login_path_customized === true
+  const resolvedHome =
+    homeUrlProp ??
+    resolveHomeHref({
+      isAuthenticated,
+      homePageEnabled: status?.home_page_enabled !== false,
+      loginPathCustomized,
+    })
+  const homeUrl = resolvedHome ?? '#'
   const displaySiteName = customSiteName || systemName
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
 
@@ -110,11 +125,23 @@ export function PublicHeader(props: PublicHeaderProps) {
   if (customLogo) logoContent = customLogo
   if (loading) logoContent = <Skeleton className='size-full rounded-lg' />
 
+  const goToSignIn = useCallback(
+    (redirect?: string) => {
+      denyUnauthenticatedConsoleAccess(() => {
+        void navigate({
+          to: '/sign-in',
+          search: redirect ? { redirect } : undefined,
+        })
+      })
+    },
+    [navigate]
+  )
+
   let authContent = (
     <Button
       size='sm'
       className='h-8 rounded-lg px-3.5 text-xs font-medium'
-      render={<Link to='/sign-in' />}
+      onClick={() => goToSignIn()}
     >
       {t('Sign in')}
     </Button>
@@ -146,14 +173,14 @@ export function PublicHeader(props: PublicHeaderProps) {
     const timeoutId = window.setTimeout(() => {
       const redirect = authPromptTarget.href
       setAuthPromptTarget(null)
-      navigate({ to: '/sign-in', search: { redirect } })
+      goToSignIn(redirect)
     }, AUTH_PROMPT_SECONDS * 1000)
 
     return () => {
       window.clearInterval(intervalId)
       window.clearTimeout(timeoutId)
     }
-  }, [authPromptTarget, navigate])
+  }, [authPromptTarget, goToSignIn])
 
   const closeAuthPrompt = useCallback(() => {
     setAuthPromptTarget(null)
@@ -163,8 +190,8 @@ export function PublicHeader(props: PublicHeaderProps) {
   const navigateToSignIn = useCallback(() => {
     const redirect = authPromptTarget?.href || '/'
     setAuthPromptTarget(null)
-    navigate({ to: '/sign-in', search: { redirect } })
-  }, [authPromptTarget?.href, navigate])
+    goToSignIn(redirect)
+  }, [authPromptTarget?.href, goToSignIn])
 
   const handleNavLinkClick = useCallback(
     (
@@ -216,24 +243,42 @@ export function PublicHeader(props: PublicHeaderProps) {
           >
             {/* Logo */}
             <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1 lg:min-w-36'>
-              <Link
-                to={homeUrl}
-                className='group flex min-w-0 items-center gap-2.5'
-              >
-                <div className='flex size-7 shrink-0 items-center justify-center transition-all duration-300 group-hover:scale-105'>
-                  {logoContent}
-                </div>
-                <span
-                  className='max-w-48 truncate text-sm font-semibold tracking-tight'
-                  title={displaySiteName}
+              {resolvedHome ? (
+                <Link
+                  to={homeUrl}
+                  className='group flex min-w-0 items-center gap-2.5'
                 >
-                  {loading ? (
-                    <Skeleton className='h-4 w-16' />
-                  ) : (
-                    displaySiteName
-                  )}
-                </span>
-              </Link>
+                  <div className='flex size-7 shrink-0 items-center justify-center transition-all duration-300 group-hover:scale-105'>
+                    {logoContent}
+                  </div>
+                  <span
+                    className='max-w-48 truncate text-sm font-semibold tracking-tight'
+                    title={displaySiteName}
+                  >
+                    {loading ? (
+                      <Skeleton className='h-4 w-16' />
+                    ) : (
+                      displaySiteName
+                    )}
+                  </span>
+                </Link>
+              ) : (
+                <div className='group flex min-w-0 items-center gap-2.5'>
+                  <div className='flex size-7 shrink-0 items-center justify-center'>
+                    {logoContent}
+                  </div>
+                  <span
+                    className='max-w-48 truncate text-sm font-semibold tracking-tight'
+                    title={displaySiteName}
+                  >
+                    {loading ? (
+                      <Skeleton className='h-4 w-16' />
+                    ) : (
+                      displaySiteName
+                    )}
+                  </span>
+                </div>
+              )}
               <SystemUpdateAction presentation='version' />
             </div>
 
@@ -418,7 +463,13 @@ export function PublicHeader(props: PublicHeaderProps) {
             {showAuthButtons && (
               <Link
                 to={isAuthenticated ? '/dashboard' : '/sign-in'}
-                onClick={() => setMobileOpen(false)}
+                onClick={(event) => {
+                  setMobileOpen(false)
+                  if (!isAuthenticated) {
+                    event.preventDefault()
+                    goToSignIn()
+                  }
+                }}
                 className='bg-foreground text-background inline-flex h-10 items-center justify-center rounded-lg text-sm font-medium transition-opacity hover:opacity-90 active:opacity-80'
               >
                 {isAuthenticated ? t('Go to Dashboard') : t('Sign in')}

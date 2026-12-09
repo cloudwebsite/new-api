@@ -86,8 +86,31 @@ beforeEach(() => {
   respondWithRelease()
   client = createAppQueryClient()
   client.setQueryData(STATUS_QUERY_KEY, { version: 'v1.0.0-rc.35' })
-  vi.spyOn(api, 'get').mockResolvedValue({
-    data: { success: true, data: { version: 'v1.0.0-rc.35' } },
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (String(url).includes('/api/system/update/status')) {
+      return {
+        data: {
+          success: true,
+          data: {
+            phase: 'idle',
+            current_version: 'v1.0.0-rc.35',
+            target_version: '',
+            progress_percent: 0,
+            error_message: '',
+            supervisor_kind: 'none',
+            has_update: false,
+            notes: '',
+            latest_version: '',
+            backup_dir: '',
+            busy: false,
+            update_ready: true,
+          },
+        },
+      }
+    }
+    return {
+      data: { success: true, data: { version: 'v1.0.0-rc.35' } },
+    }
   })
 })
 
@@ -137,7 +160,7 @@ describe('administrator update entry', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
       const [url, options] = fetchMock.mock.calls[0]
       expect(String(url)).toBe(
-        'https://api.github.com/repos/QuantumNous/new-api/releases?per_page=100'
+        'https://api.github.com/repos/cloudwebsite/new-api/releases?per_page=100'
       )
       expect(options?.credentials).toBe('omit')
       expect(options?.headers).toEqual({
@@ -187,11 +210,8 @@ describe('administrator update entry', () => {
       within(dialog).queryByText('Last successful check')
     ).not.toBeInTheDocument()
     expect(
-      within(dialog).getByRole('link', { name: 'Go to GitHub' })
-    ).toHaveAttribute(
-      'href',
-      'https://github.com/QuantumNous/new-api/releases/tag/v1.0.0-rc.36'
-    )
+      within(dialog).queryByRole('link', { name: 'Go to GitHub' })
+    ).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -257,8 +277,8 @@ describe('administrator update entry', () => {
       const dialog = screen.getByRole('dialog')
       expect(within(dialog).getByText('Unknown version')).toBeInTheDocument()
       expect(
-        await within(dialog).findByRole('link', { name: 'Go to GitHub' })
-      ).toBeInTheDocument()
+        within(dialog).queryByRole('link', { name: 'Go to GitHub' })
+      ).not.toBeInTheDocument()
       expect(
         within(dialog).queryByText('Unable to compare versions')
       ).not.toBeInTheDocument()
@@ -311,8 +331,8 @@ describe('administrator update entry', () => {
       )
     }
     expect(
-      within(dialog).getByRole('link', { name: 'Go to GitHub' })
-    ).toBeInTheDocument()
+      within(dialog).queryByRole('link', { name: 'Go to GitHub' })
+    ).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

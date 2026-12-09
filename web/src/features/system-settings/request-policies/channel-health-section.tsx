@@ -17,12 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMemo, useRef, useEffect } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
 
+import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
@@ -33,6 +34,8 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import {
   Select,
   SelectContent,
@@ -102,6 +105,27 @@ const createChannelHealthSchema = (
           ),
         channel_test_mode: z.enum(channelTestModes),
       }),
+      model_daily_probe_setting: z.object({
+        enabled: z.boolean(),
+        hour: z.coerce
+          .number()
+          .int()
+          .min(0, t('Probe hour must be between 0 and 23'))
+          .max(23, t('Probe hour must be between 0 and 23')),
+        failure_threshold: z.coerce
+          .number()
+          .int()
+          .min(1, t('Failure threshold must be between 1 and 30'))
+          .max(30, t('Failure threshold must be between 1 and 30')),
+        concurrency: z.coerce
+          .number()
+          .int(t('Enter a positive integer'))
+          .min(1, t('Channel test concurrency must be between 1 and 32'))
+          .max(
+            MAX_CHANNEL_TEST_CONCURRENCY,
+            t('Channel test concurrency must be between 1 and 32')
+          ),
+      }),
     })
     .superRefine((values, ctx) => {
       const disableParsed = parseHttpStatusCodeRules(
@@ -140,6 +164,10 @@ type NormalizedChannelHealthValues = {
   'monitor_setting.auto_test_channel_minutes': number
   'monitor_setting.channel_test_concurrency': number
   'monitor_setting.channel_test_mode': ChannelTestMode
+  'model_daily_probe_setting.enabled': boolean
+  'model_daily_probe_setting.hour': number
+  'model_daily_probe_setting.failure_threshold': number
+  'model_daily_probe_setting.concurrency': number
 }
 
 function normalizeChannelTestMode(value?: string): ChannelTestMode {
@@ -170,6 +198,12 @@ const buildFormDefaults = (
       defaults['monitor_setting.channel_test_mode']
     ),
   },
+  model_daily_probe_setting: {
+    enabled: defaults['model_daily_probe_setting.enabled'],
+    hour: defaults['model_daily_probe_setting.hour'],
+    failure_threshold: defaults['model_daily_probe_setting.failure_threshold'],
+    concurrency: defaults['model_daily_probe_setting.concurrency'],
+  },
 })
 
 const normalizeDefaults = (
@@ -193,6 +227,13 @@ const normalizeDefaults = (
   'monitor_setting.channel_test_mode': normalizeChannelTestMode(
     defaults['monitor_setting.channel_test_mode']
   ),
+  'model_daily_probe_setting.enabled':
+    defaults['model_daily_probe_setting.enabled'],
+  'model_daily_probe_setting.hour': defaults['model_daily_probe_setting.hour'],
+  'model_daily_probe_setting.failure_threshold':
+    defaults['model_daily_probe_setting.failure_threshold'],
+  'model_daily_probe_setting.concurrency':
+    defaults['model_daily_probe_setting.concurrency'],
 })
 
 const normalizeFormValues = (
@@ -214,6 +255,12 @@ const normalizeFormValues = (
   'monitor_setting.channel_test_concurrency':
     values.monitor_setting.channel_test_concurrency,
   'monitor_setting.channel_test_mode': values.monitor_setting.channel_test_mode,
+  'model_daily_probe_setting.enabled': values.model_daily_probe_setting.enabled,
+  'model_daily_probe_setting.hour': values.model_daily_probe_setting.hour,
+  'model_daily_probe_setting.failure_threshold':
+    values.model_daily_probe_setting.failure_threshold,
+  'model_daily_probe_setting.concurrency':
+    values.model_daily_probe_setting.concurrency,
 })
 
 export function ChannelHealthSection({
@@ -221,6 +268,7 @@ export function ChannelHealthSection({
 }: ChannelHealthSectionProps) {
   const { t } = useTranslation()
   const updateOption = useSavePolicy()
+  const [probeRunning, setProbeRunning] = useState(false)
   const channelHealthSchema = createChannelHealthSchema(t)
   const baselineRef = useRef<NormalizedChannelHealthValues>(
     normalizeDefaults(defaultValues)
@@ -287,6 +335,23 @@ export function ChannelHealthSection({
       baselineRef.current = normalized
     } catch (error) {
       handleServerError(error)
+    }
+  }
+
+  const runDailyProbeNow = async () => {
+    setProbeRunning(true)
+    try {
+      const response = await api.post(
+        '/api/channel/model_daily_probe',
+        {},
+        { skipBusinessError: true, skipErrorHandler: true }
+      )
+      requireServerSuccess(response.data)
+      toast.success(t('Daily model probe queued'))
+    } catch (error) {
+      handleServerError(error)
+    } finally {
+      setProbeRunning(false)
     }
   }
 
@@ -594,6 +659,133 @@ export function ChannelHealthSection({
                   </FormItem>
                 )}
               />
+            </SettingsFormGrid>
+          </div>
+
+          <Separator />
+
+          <div className='flex min-w-0 flex-col gap-4'>
+            <h4 className='text-sm font-medium'>{t('Daily chat model probe')}</h4>
+            <p className='text-muted-foreground text-sm'>
+              {t(
+                'Once a day, send a non-streaming ping to each chat model. After consecutive failures reach the threshold, append the exact model name to that channel ignored upstream models list.'
+              )}
+            </p>
+            <SettingsFormGrid>
+              <SettingsControlGroup>
+                <FormField
+                  control={form.control}
+                  name='model_daily_probe_setting.enabled'
+                  render={({ field }) => (
+                    <SettingsSwitchItem>
+                      <SettingsSwitchContent>
+                        <FormLabel>{t('Enable daily model probe')}</FormLabel>
+                        <FormDescription>
+                          {t(
+                            'Wake every minute while enabled; probe only at the configured local hour'
+                          )}
+                        </FormDescription>
+                      </SettingsSwitchContent>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      </FormControl>
+                    </SettingsSwitchItem>
+                  )}
+                />
+                <SettingsControlChildren
+                  role='group'
+                  aria-label={t('Daily probe options')}
+                  className='grid gap-x-5 gap-y-4 lg:grid-cols-2'
+                >
+                  <FormField
+                    control={form.control}
+                    name='model_daily_probe_setting.hour'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Probe hour (0-23)')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            type='number'
+                            min={0}
+                            max={23}
+                            step={1}
+                            {...safeNumberFieldProps(field)}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t('Server local timezone')}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='model_daily_probe_setting.failure_threshold'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {t('Consecutive failure threshold')}
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            type='number'
+                            min={1}
+                            max={30}
+                            step={1}
+                            {...safeNumberFieldProps(field)}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Append the model to ignored upstream models after this many consecutive failures'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='model_daily_probe_setting.concurrency'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Probe concurrency')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            type='number'
+                            min={1}
+                            max={MAX_CHANNEL_TEST_CONCURRENCY}
+                            step={1}
+                            {...safeNumberFieldProps(field)}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Maximum number of model probes at the same time (1-32)'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <div className='flex items-end'>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      disabled={probeRunning}
+                      onClick={() => void runDailyProbeNow()}
+                    >
+                      {probeRunning
+                        ? t('Queuing...')
+                        : t('Run daily model probe now')}
+                    </Button>
+                  </div>
+                </SettingsControlChildren>
+              </SettingsControlGroup>
             </SettingsFormGrid>
           </div>
         </SettingsForm>

@@ -220,6 +220,108 @@ docker compose up -d
 docker compose logs -f new-api
 ```
 
+### Binary deployment (Linux amd64 + process supervisor)
+
+Releases ship a **Linux amd64** static binary only (asset name like `new-api-vX.Y.Z`). This fits a single host managed by aaPanel / BT Panel **Process Guard Manager** (Supervisor) or a system `supervisord`. Examples use `/opt/new-api`; change the path to match your host.
+
+#### 1. Directory and binary
+
+```bash
+sudo mkdir -p /opt/new-api/data /opt/new-api/logs
+cd /opt/new-api
+# Download the release asset and rename it to new-api
+sudo curl -L -o new-api "https://github.com/cloudwebsite/new-api/releases/download/vX.Y.Z/new-api-vX.Y.Z"
+sudo chmod 755 new-api
+```
+
+Create `/opt/new-api/.env` in the same directory (the process working directory must be here so the binary loads `.env`). See [`.env.example`](./.env.example) for the full list.
+
+**Option A: SQLite (default single-host)**
+
+Leave `SQL_DSN` unset to use SQLite. Pin the database file and keep `data/` on persistent storage:
+
+```bash
+# /opt/new-api/.env
+HOST=127.0.0.1
+PORT=3000
+SESSION_SECRET=replace_with_openssl_rand_hex_32
+SQLITE_PATH=/opt/new-api/data/one-api.db
+# Optional: REDIS_CONN_STRING=redis://127.0.0.1:6379/0
+```
+
+**Option B: MySQL ≥ 5.7.8**
+
+Create a Chinese-capable schema (prefer `utf8mb4`), then set the DSN:
+
+```sql
+CREATE DATABASE `new_api` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'newapi'@'127.0.0.1' IDENTIFIED BY 'strong-password';
+GRANT ALL PRIVILEGES ON `new_api`.* TO 'newapi'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+```bash
+# /opt/new-api/.env
+HOST=127.0.0.1
+PORT=3000
+SESSION_SECRET=replace_with_openssl_rand_hex_32
+SQL_DSN=newapi:strong-password@tcp(127.0.0.1:3306)/new_api?parseTime=true&charset=utf8mb4
+# Optional: REDIS_CONN_STRING=redis://127.0.0.1:6379/0
+```
+
+Smoke-test once before handing the process to Supervisor:
+
+```bash
+cd /opt/new-api
+./new-api
+# Open http://127.0.0.1:3000, finish the setup wizard, then Ctrl+C
+```
+
+#### 2. Supervisor / aaPanel Process Guard Manager
+
+Match the Process Guard layout: binary mode `755`, absolute `command`, `directory` set to the app root, and `autorestart=true`.
+
+**aaPanel / BT Panel**
+
+1. Install **Process Guard Manager** (Supervisor) from the app store and confirm `supervisord` is running.
+2. Add a process named e.g. `new-api`, using a system user that can read/write `/opt/new-api` (often `www` or `root`).
+3. Command: `/opt/new-api/new-api`
+4. Directory: `/opt/new-api`
+5. Save and start. Logs are usually under `/www/server/panel/plugin/supervisor/log/`.
+
+If the panel only writes an ini, use the template below.
+
+**Supervisor program unit (panel profile or `/etc/supervisor/conf.d/`)**
+
+```ini
+[program:new-api]
+command=/opt/new-api/new-api
+directory=/opt/new-api
+autorestart=true
+startsecs=3
+startretries=3
+stdout_logfile=/opt/new-api/logs/new-api.out.log
+stderr_logfile=/opt/new-api/logs/new-api.err.log
+stdout_logfile_maxbytes=2MB
+stderr_logfile_maxbytes=2MB
+user=www
+priority=999
+numprocs=1
+process_name=%(program_name)s_%(process_num)02d
+```
+
+Reload and start:
+
+```bash
+# Common on aaPanel
+sudo supervisorctl update
+sudo supervisorctl start new-api:
+sudo supervisorctl status new-api:
+# With distro supervisord, place the unit under /etc/supervisor/conf.d/new-api.ini and run the same commands
+```
+
+For a public HTTPS console, reverse-proxy to `127.0.0.1:3000` and set `SESSION_COOKIE_SECURE=true` plus `SESSION_COOKIE_TRUSTED_URL` as needed. Disable response buffering and allow WebSocket upgrades for streaming. Do not use local SQLite across multiple nodes; share MySQL (or PostgreSQL) and the same `SESSION_SECRET`.
+
 ### Storage and configuration
 
 | Component | Options |
@@ -227,7 +329,7 @@ docker compose logs -f new-api
 | Main database | SQLite, MySQL ≥ 5.7.8, or PostgreSQL ≥ 9.6 |
 | Separate log database | Configure with `LOG_SQL_DSN`; also supports ClickHouse |
 | Cache | Optional Redis plus in-memory caching; use shared Redis when application nodes need shared rate limits |
-| Container platforms | Linux amd64 / arm64 |
+| Release artifacts | Linux amd64 binary |
 
 | Variable | Purpose |
 | --- | --- |
@@ -244,7 +346,7 @@ See the [environment example](./.env.example), [environment reference](https://d
 
 For production, put the console behind HTTPS and configure your reverse proxy for streaming and WebSocket upgrades. Persist and back up the database and mounted data. Multi-node deployments must share the main database and authentication secrets; separate Redis instances or in-memory rate limiters count limits independently per node. The session guide describes propagation behavior for each topology.
 
-Pin an image version from [Releases](https://github.com/QuantumNous/new-api/releases), review its upgrade notes, and back up before upgrading. The `latest` tag follows published builds and can change; migrations and compatibility must be assessed for your existing installation.
+Pin a binary version from [Releases](https://github.com/cloudwebsite/new-api/releases), review its upgrade notes, and back up before upgrading. Migrations and compatibility must be assessed for your existing installation.
 
 <a id="development"></a>
 

@@ -112,9 +112,16 @@ func assignDisplayLogIds(logs []*Log, startIdx int) {
 	}
 }
 
+// UserFacingModelNameHook optionally rewrites model_name for non-admin log views.
+// Registered by service when model keyword masking is available.
+var UserFacingModelNameHook func(modelName string) string
+
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
 		logs[i].ChannelName = ""
+		if UserFacingModelNameHook != nil && logs[i].ModelName != "" {
+			logs[i].ModelName = UserFacingModelNameHook(logs[i].ModelName)
+		}
 		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityUser)
 	}
 	assignDisplayLogIds(logs, startIdx)

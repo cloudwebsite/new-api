@@ -37,8 +37,9 @@ var requestPolicyDefaults = requestPolicyDefaultOptions()
 func requestPolicyDefaultOptions() map[string]string {
 	defaults := make(map[string]string)
 	for prefix, value := range map[string]any{
-		"channel_affinity_setting.": operation_setting.GetChannelAffinitySetting(),
-		"monitor_setting.":          operation_setting.GetMonitorSetting(),
+		"channel_affinity_setting.":  operation_setting.GetChannelAffinitySetting(),
+		"monitor_setting.":           operation_setting.GetMonitorSetting(),
+		"model_daily_probe_setting.": operation_setting.GetModelDailyProbeSetting(),
 	} {
 		fields, err := config.ConfigToMap(value)
 		if err != nil {
@@ -61,6 +62,16 @@ func requestPolicyDefaultOptions() map[string]string {
 func IsRequestPolicyOption(key string) bool {
 	if strings.HasPrefix(key, "channel_affinity_setting.") {
 		return true
+	}
+	if strings.HasPrefix(key, "model_daily_probe_setting.") {
+		switch key {
+		case operation_setting.ModelDailyProbeEnabledOptionKey,
+			operation_setting.ModelDailyProbeHourOptionKey,
+			operation_setting.ModelDailyProbeFailureThresholdOptionKey,
+			operation_setting.ModelDailyProbeConcurrencyOptionKey:
+			return true
+		}
+		return false
 	}
 	switch key {
 	case "AutomaticEnableChannelEnabled", "ChannelDisableThreshold", "monitor_setting.auto_test_channel_enabled", "monitor_setting.auto_test_channel_minutes", "monitor_setting.channel_test_concurrency", "monitor_setting.channel_test_mode", "RetryTimes", "AutomaticRetryStatusCodes", "AutomaticDisableChannelEnabled", "AutomaticDisableStatusCodes", "AutomaticDisableKeywords":
@@ -137,12 +148,25 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 		return nil, err
 	}
 	snapshot.DisableKeywords = strings.Split(raw["AutomaticDisableKeywords"], "\n")
-	for _, key := range []string{"AutomaticEnableChannelEnabled", "monitor_setting.auto_test_channel_enabled"} {
+	for _, key := range []string{
+		"AutomaticEnableChannelEnabled",
+		"monitor_setting.auto_test_channel_enabled",
+		operation_setting.ModelDailyProbeEnabledOptionKey,
+	} {
 		if _, err := strconv.ParseBool(raw[key]); err != nil {
 			return nil, fmt.Errorf("invalid boolean: %s", key)
 		}
 	}
 	if err := operation_setting.ValidateChannelTestConcurrency(raw["monitor_setting.channel_test_concurrency"]); err != nil {
+		return nil, err
+	}
+	if err := operation_setting.ValidateChannelTestConcurrency(raw[operation_setting.ModelDailyProbeConcurrencyOptionKey]); err != nil {
+		return nil, err
+	}
+	if err := operation_setting.ValidateModelDailyProbeHour(raw[operation_setting.ModelDailyProbeHourOptionKey]); err != nil {
+		return nil, err
+	}
+	if err := operation_setting.ValidateModelDailyProbeFailureThreshold(raw[operation_setting.ModelDailyProbeFailureThresholdOptionKey]); err != nil {
 		return nil, err
 	}
 	for _, key := range []string{"ChannelDisableThreshold", "monitor_setting.auto_test_channel_minutes"} {

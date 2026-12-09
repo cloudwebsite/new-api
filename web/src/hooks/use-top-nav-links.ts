@@ -62,8 +62,9 @@ export function useTopNavLinks(): TopNavLink[] {
 
   const links: TopNavLink[] = []
 
-  // Home
-  if (modules?.home !== false) {
+  // Home: HeaderNavModules.home is ignored when the site home page is disabled.
+  const homePageEnabled = status?.home_page_enabled !== false
+  if (homePageEnabled && modules?.home !== false) {
     links.push({ title: t('Home'), href: '/' })
   }
 

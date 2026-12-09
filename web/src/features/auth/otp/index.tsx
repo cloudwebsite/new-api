@@ -16,14 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+
+import { denyUnauthenticatedConsoleAccess } from '@/lib/site-entry'
 
 import { AuthLayout } from '../auth-layout'
 import { OtpForm } from './components/otp-form'
 
 export function Otp() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   return (
     <AuthLayout>
       <div className='w-full space-y-8'>
@@ -36,12 +39,17 @@ export function Otp() {
           </p>
           <p className='text-muted-foreground text-left text-sm sm:text-base'>
             {t('Session expired?')}{' '}
-            <Link
-              to='/sign-in'
+            <button
+              type='button'
               className='hover:text-primary font-medium underline underline-offset-4'
+              onClick={() => {
+                denyUnauthenticatedConsoleAccess(() => {
+                  void navigate({ to: '/sign-in', replace: true })
+                })
+              }}
             >
               {t('Re-login')}
-            </Link>
+            </button>
             .
           </p>
         </div>

@@ -371,12 +371,13 @@ func migrateDB() error {
 		&UserOAuthBinding{},
 		&PerfMetric{},
 		&SystemInstance{},
-		&SystemTask{},
-		&SystemTaskLock{},
-		&CasbinRule{},
-		&AuthzRole{},
-		&UserAccessToken{},
-	)
+			&SystemTask{},
+			&SystemTaskLock{},
+			&ModelProbeState{},
+			&CasbinRule{},
+			&AuthzRole{},
+			&UserAccessToken{},
+		)
 	if err != nil {
 		return err
 	}

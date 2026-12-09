@@ -66,6 +66,9 @@ const defaultModelSettings: ModelSettings = {
   'group_ratio_setting.group_special_usable_group': '{}',
   'model_deployment.ionet.api_key': '',
   'model_deployment.ionet.enabled': false,
+  'model_mask_setting.enabled': false,
+  'model_mask_setting.rules_saved': false,
+  'model_mask_setting.rules': '[]',
 }
 
 export function ModelSettings() {

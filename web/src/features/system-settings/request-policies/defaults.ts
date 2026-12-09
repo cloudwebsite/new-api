@@ -35,6 +35,10 @@ export type HealthSettings = {
     | 'scheduled_all'
     | 'auto_ban_only'
     | 'passive_recovery'
+  'model_daily_probe_setting.enabled': boolean
+  'model_daily_probe_setting.hour': number
+  'model_daily_probe_setting.failure_threshold': number
+  'model_daily_probe_setting.concurrency': number
 }
 export type RequestPolicySettings = RetrySettings &
   HealthSettings &
@@ -53,6 +57,10 @@ export const defaultRequestPolicySettings: RequestPolicySettings = {
   'monitor_setting.auto_test_channel_minutes': 10,
   'monitor_setting.channel_test_concurrency': 1,
   'monitor_setting.channel_test_mode': 'scheduled_all',
+  'model_daily_probe_setting.enabled': false,
+  'model_daily_probe_setting.hour': 4,
+  'model_daily_probe_setting.failure_threshold': 3,
+  'model_daily_probe_setting.concurrency': 2,
   'channel_affinity_setting.enabled': false,
   'channel_affinity_setting.session_mode': '',
   'channel_affinity_setting.switch_on_success': true,

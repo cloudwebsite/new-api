@@ -26,6 +26,11 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { logout } from '@/features/auth/api'
 import { clearAuthenticatedClientState } from '@/lib/auth-session'
 import { handleServerError } from '@/lib/handle-server-error'
+import {
+  isHomePageEnabled,
+  shouldUseDefaultSignInRedirect,
+} from '@/lib/site-entry'
+import { showSoftNotFound } from '@/stores/soft-not-found-store'
 
 interface SignOutDialogProps {
   open: boolean
@@ -49,7 +54,13 @@ export function SignOutDialog({ open, onOpenChange }: SignOutDialogProps) {
 
       clearAuthenticatedClientState(queryClient)
       toast.success(t('Signed out'))
-      void navigate({ to: '/sign-in', replace: true })
+      if (shouldUseDefaultSignInRedirect()) {
+        void navigate({ to: '/sign-in', replace: true })
+      } else if (isHomePageEnabled()) {
+        void navigate({ to: '/', replace: true })
+      } else {
+        showSoftNotFound()
+      }
     } catch (error: unknown) {
       handleServerError(error, t('Failed to sign out session'))
     } finally {

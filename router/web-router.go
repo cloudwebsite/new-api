@@ -40,8 +40,17 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				controller.RelayNotFound(c)
 				return
 			}
+			requestPath := c.Request.URL.Path
+			if !common.HomePageEnabled && common.IsHomePagePath(requestPath) {
+				c.Status(http.StatusNotFound)
+				return
+			}
 			c.Header("Cache-Control", "no-cache")
-			c.Data(http.StatusOK, "text/html; charset=utf-8", assets.IndexPage)
+			indexPage := assets.IndexPage
+			if common.MatchesLoginPath(requestPath) && !common.IsDefaultLoginPath() {
+				indexPage = common.InjectLoginPageMarker(indexPage)
+			}
+			c.Data(http.StatusOK, "text/html; charset=utf-8", indexPage)
 		},
 	)
 }

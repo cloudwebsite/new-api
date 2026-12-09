@@ -16,12 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 
 import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
 import { SignIn } from '@/features/auth/sign-in'
 import { resolveAuthentication } from '@/lib/auth-session'
+import {
+  isLoginPathCustomized,
+  isMarkedLoginPage,
+} from '@/lib/site-entry'
+import { ensureStatus } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
 
 const searchSchema = z.object({
@@ -31,7 +36,15 @@ const searchSchema = z.object({
 export const Route = createFileRoute('/(auth)/sign-in')({
   component: SignIn,
   validateSearch: searchSchema,
-  beforeLoad: async ({ search }) => {
+  beforeLoad: async ({ search, context }) => {
+    const status = await ensureStatus(context.queryClient).catch(() => null)
+    if (
+      isLoginPathCustomized(status as Record<string, unknown> | null) &&
+      !isMarkedLoginPage()
+    ) {
+      throw notFound()
+    }
+
     // 根 guard 可能因为没有会话提示而跳过了 refresh。此处必须回源确认，
     // 否则持有有效 Refresh Cookie 的用户会被要求重新输入密码。
     await resolveAuthentication()

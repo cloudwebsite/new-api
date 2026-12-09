@@ -31,6 +31,8 @@ const defaultSiteSettings: SiteSettings = {
   Footer: '',
   About: '',
   HomePageContent: '',
+  HomePageEnabled: true,
+  LoginPath: '/sign-in',
   ServerAddress: '',
   TaskPublicAddress: '',
   'general_setting.docs_link': '',

@@ -31,7 +31,9 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { toast } from 'sonner'
 
 import { FormDirtyIndicator } from '../components/form-dirty-indicator'
 import { FormNavigationGuard } from '../components/form-navigation-guard'
@@ -53,7 +55,9 @@ const _systemInfoSchema = z.object({
   Logo: z.string().url().optional().or(z.literal('')),
   Footer: z.string().optional(),
   About: z.string().optional(),
+  HomePageEnabled: z.boolean(),
   HomePageContent: z.string().optional(),
+  LoginPath: z.string().optional(),
   general_setting: z.object({
     docs_link: z.string(),
   }),
@@ -74,6 +78,15 @@ function normalizeValue(value: unknown): string {
   return typeof value === 'string' ? value : String(value)
 }
 
+function normalizeBool(value: unknown, fallback = true): boolean {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'string') {
+    if (value === 'true') return true
+    if (value === 'false') return false
+  }
+  return fallback
+}
+
 export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
@@ -85,7 +98,9 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     Logo: normalizeValue(defaultValues.Logo),
     Footer: normalizeValue(defaultValues.Footer),
     About: normalizeValue(defaultValues.About),
+    HomePageEnabled: normalizeBool(defaultValues.HomePageEnabled, true),
     HomePageContent: normalizeValue(defaultValues.HomePageContent),
+    LoginPath: normalizeValue(defaultValues.LoginPath) || '/sign-in',
     general_setting: {
       docs_link: normalizeValue(defaultValues.general_setting?.docs_link),
     },
@@ -109,7 +124,14 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     Logo: z.string().url().optional().or(z.literal('')),
     Footer: z.string().optional(),
     About: z.string().optional(),
+    HomePageEnabled: z.boolean(),
     HomePageContent: z.string().optional(),
+    LoginPath: z
+      .string()
+      .min(1, { error: () => t('Login path is required') })
+      .refine((value) => value.startsWith('/'), {
+        error: () => t('Login path must start with /'),
+      }),
     general_setting: z.object({
       docs_link: z.string(),
     }),
@@ -129,6 +151,13 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
       defaultValues: normalizedDefaults,
       onSubmit: async (_data, changedFields) => {
         for (const [key, value] of Object.entries(changedFields)) {
+          if (key === 'HomePageEnabled') {
+            await updateOption.mutateAsync({
+              key,
+              value: Boolean(value),
+            })
+            continue
+          }
           let v = normalizeValue(value)
           if (key === 'ServerAddress' || key === 'TaskPublicAddress') {
             v = v.replace(/\/+$/, '')
@@ -137,6 +166,11 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
             key,
             value: v,
           })
+          if (key === 'LoginPath') {
+            toast.success(
+              t('Copy and save the new login path: {{path}}', { path: v })
+            )
+          }
         }
       },
     })
@@ -305,6 +339,32 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
               <SettingsFormGridItem span='full'>
                 <FormField
                   control={form.control}
+                  name='HomePageEnabled'
+                  render={({ field }) => (
+                    <FormItem className='flex flex-row items-center justify-between rounded-lg border p-4'>
+                      <div className='space-y-1'>
+                        <FormLabel>{t('Enable home page')}</FormLabel>
+                        <FormDescription>
+                          {t(
+                            'When disabled, / and the home page content API return 404. Login and console stay available.'
+                          )}
+                        </FormDescription>
+                      </div>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </SettingsFormGridItem>
+
+              <SettingsFormGridItem span='full'>
+                <FormField
+                  control={form.control}
                   name='HomePageContent'
                   render={({ field }) => (
                     <FormItem>
@@ -326,6 +386,25 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                   )}
                 />
               </SettingsFormGridItem>
+
+              <FormField
+                control={form.control}
+                name='LoginPath'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Login path')}</FormLabel>
+                    <FormControl>
+                      <Input placeholder='/sign-in' {...field} />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Browser path for the sign-in form. Leave /sign-in for the default. A custom path is never published in public APIs; copy it after saving.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
               <FormField
                 control={form.control}

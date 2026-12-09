@@ -24,13 +24,17 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import { formatTimestampToDate } from '@/lib/format'
 
-import { getSystemReleaseUrl, parseSystemVersion } from './releases'
+import { parseSystemVersion } from './releases'
+import { UPDATE_PHASE_LABEL_KEYS } from './server-api'
+import { UpdateProgress } from './update-progress'
 import {
   getUpdateErrorMessage,
   type useSystemUpdate,
 } from './use-system-update'
+import { useOnlineUpdate } from './use-online-update'
 
 const ReleaseMarkdown = lazy(() =>
   import('@/components/ui/markdown').then((module) => ({
@@ -48,31 +52,66 @@ type SystemUpdateDialogProps = {
 export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
   const { t } = useTranslation()
   const update = props.update
+  const online = useOnlineUpdate(props.open)
   const release = update.release
   const snapshot = update.snapshot
-  const releaseUrl = release ? getSystemReleaseUrl(release) : null
+  const serverStatus = online.status
+  const showProgress =
+    online.updateDone ||
+    online.connectionWaiting ||
+    online.inFlight ||
+    Boolean(
+      serverStatus &&
+        (serverStatus.busy ||
+          ['backing_up', 'downloading', 'applying', 'restarting', 'verifying', 'failed', 'rolled_back'].includes(
+            serverStatus.phase
+          ))
+    )
   const isPrerelease =
     release &&
     (release.prerelease ||
       (parseSystemVersion(release.tag_name)?.stage ?? 3) < 3)
   const canIgnore = release && (update.hasUpdate || update.comparison === null)
+  const latestVersion =
+    online.checkResult?.latest_version ||
+    serverStatus?.latest_version ||
+    release?.tag_name
+  const notes =
+    online.checkResult?.notes || serverStatus?.notes || release?.body || ''
+  const hasUpdate =
+    online.checkResult?.has_update ??
+    serverStatus?.has_update ??
+    update.hasUpdate
+
   let statusText = t('Updates have not been checked yet.')
-  if (update.checking) {
+  if (update.checking || online.checking) {
     statusText = t('Checking updates...')
-  } else if (release) {
-    if (update.isIgnored) {
+  } else if (latestVersion) {
+    if (update.isIgnored && !online.checkResult) {
       statusText = t('This version is ignored')
-    } else if (update.comparison === null) {
-      statusText = ''
-    } else if (update.hasUpdate) {
+    } else if (hasUpdate) {
       statusText = t('New version available: {{version}}', {
-        version: release.tag_name,
+        version: latestVersion,
       })
     } else {
       statusText = t('No newer version available.')
     }
-  } else if (snapshot?.lastCheckedAt) {
+  } else if (snapshot?.lastCheckedAt || serverStatus?.checked_at) {
     statusText = t('No releases found.')
+  }
+
+  const supervisorLabel = serverStatus?.supervisor_kind
+    ? t('Process manager: {{kind}}', {
+        kind: serverStatus.supervisor_kind,
+      })
+    : ''
+
+  const checkAgain = () => {
+    if (online.isRoot) {
+      void online.checkNow()
+      return
+    }
+    void update.checkNow()
   }
 
   return (
@@ -85,7 +124,7 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
       footerClassName='sm:flex-wrap'
       footer={
         <>
-          {(canIgnore || update.isIgnored) && (
+          {(canIgnore || update.isIgnored) && !showProgress && (
             <Button
               type='button'
               variant='ghost'
@@ -97,27 +136,48 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
                 : t('Ignore this version')}
             </Button>
           )}
+          {online.statusError && (
+            <Button type='button' variant='outline' onClick={() => void online.reconnect()}>
+              {t('Reconnect')}
+            </Button>
+          )}
+          {online.isRoot && serverStatus?.rollback_ready && !showProgress && (
+            <Button
+              type='button'
+              variant='outline'
+              disabled={online.applying}
+              onClick={() => void online.rollbackNow()}
+            >
+              {t('Roll back')}
+            </Button>
+          )}
           <Button
             type='button'
             variant='outline'
-            disabled={update.checking || !update.online}
-            onClick={() => void update.checkNow()}
+            disabled={
+              update.checking ||
+              online.checking ||
+              online.applying ||
+              (!online.isRoot && !update.online)
+            }
+            onClick={checkAgain}
           >
-            {update.checking ? t('Checking updates...') : t('Check again')}
+            {update.checking || online.checking ? (
+              <>
+                <Spinner data-icon='inline-start' aria-hidden='true' />
+                {t('Checking updates...')}
+              </>
+            ) : (
+              t('Check again')
+            )}
           </Button>
-          {releaseUrl && (
+          {online.isRoot && hasUpdate && !showProgress && (
             <Button
-              nativeButton={false}
-              role='link'
-              render={
-                <a
-                  href={releaseUrl}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                />
-              }
+              type='button'
+              disabled={online.applying || !serverStatus?.update_ready}
+              onClick={() => void online.applyNow()}
             >
-              {t('Go to GitHub')}
+              {online.applying ? t('Starting update...') : t('Update now')}
             </Button>
           )}
         </>
@@ -127,13 +187,15 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
         <div className='min-w-0'>
           <dt className='text-muted-foreground'>{t('Current version')}</dt>
           <dd className='font-medium break-all'>
-            {update.currentVersion || t('Unknown version')}
+            {serverStatus?.current_version ||
+              update.currentVersion ||
+              t('Unknown version')}
           </dd>
         </div>
         <div className='min-w-0'>
           <dt className='text-muted-foreground'>{t('Latest version')}</dt>
           <dd className='flex flex-wrap items-center gap-2 font-medium break-all'>
-            {release?.tag_name || t('Unknown')}
+            {latestVersion || t('Unknown')}
             {isPrerelease && (
               <Badge variant='warning'>{t('Pre-release')}</Badge>
             )}
@@ -150,20 +212,48 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
             </dd>
           </div>
         )}
+        {supervisorLabel && (
+          <div className='min-w-0'>
+            <dt className='text-muted-foreground'>{t('Process manager')}</dt>
+            <dd className='font-medium break-all'>
+              {serverStatus?.supervisor_kind}
+            </dd>
+          </div>
+        )}
+        {serverStatus?.phase && serverStatus.phase !== 'idle' && (
+          <div className='min-w-0'>
+            <dt className='text-muted-foreground'>{t('Update status')}</dt>
+            <dd className='font-medium'>
+              {t(
+                UPDATE_PHASE_LABEL_KEYS[serverStatus.phase] || serverStatus.phase
+              )}
+            </dd>
+          </div>
+        )}
       </dl>
-      {statusText && (
+      {statusText && !showProgress && (
         <p role='status' aria-live='polite' className='text-sm'>
           {statusText}
         </p>
       )}
-      {!update.online && (
+      {serverStatus?.update_hint && !serverStatus.update_ready && (
+        <Alert>
+          <AlertDescription>{serverStatus.update_hint}</AlertDescription>
+        </Alert>
+      )}
+      {online.statusError && (
+        <Alert variant='destructive'>
+          <AlertDescription>{online.statusError}</AlertDescription>
+        </Alert>
+      )}
+      {!update.online && !online.isRoot && (
         <Alert>
           <AlertDescription>
             {t('You are offline. Updates will be checked when you reconnect.')}
           </AlertDescription>
         </Alert>
       )}
-      {snapshot?.error && (
+      {snapshot?.error && !online.isRoot && (
         <Alert variant='destructive'>
           <AlertDescription>
             {getUpdateErrorMessage(snapshot.error, t)}
@@ -173,18 +263,22 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
           </AlertDescription>
         </Alert>
       )}
-      {props.open && release && (
+      {showProgress && serverStatus && (
+        <UpdateProgress
+          status={serverStatus}
+          done={online.updateDone}
+          connectionWaiting={online.connectionWaiting}
+        />
+      )}
+      {props.open && notes && !showProgress && (
         <Suspense fallback={<Skeleton className='h-24 w-full' />}>
-          {release.body ? (
-            <ReleaseMarkdown baseUrl={releaseUrl ?? undefined}>
-              {release.body}
-            </ReleaseMarkdown>
-          ) : (
-            <p className='text-muted-foreground text-sm'>
-              {t('No release notes provided.')}
-            </p>
-          )}
+          <ReleaseMarkdown>{notes}</ReleaseMarkdown>
         </Suspense>
+      )}
+      {props.open && !notes && !showProgress && latestVersion && (
+        <p className='text-muted-foreground text-sm'>
+          {t('No release notes provided.')}
+        </p>
       )}
     </Dialog>
   )

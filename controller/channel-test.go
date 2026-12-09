@@ -100,7 +100,16 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 	return rootUser.Id, nil
 }
 
+type testChannelOptions struct {
+	Prompt   string
+	ProbeTag string
+}
+
 func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
+	return testChannelWithOptions(ctx, channel, testUserID, testModel, endpointType, isStream, testChannelOptions{})
+}
+
+func testChannelWithOptions(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, opts testChannelOptions) testResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -271,7 +280,14 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		}
 	}
 
-	request := buildTestRequest(testModel, endpointType, channel, isStream)
+	prompt := strings.TrimSpace(opts.Prompt)
+	if prompt == "" {
+		prompt = "hi"
+	}
+	request := buildTestRequestWithPrompt(testModel, endpointType, channel, isStream, prompt)
+	if opts.ProbeTag != "" {
+		common.SetContextKey(c, constant.ContextKeyChannelTestProbe, opts.ProbeTag)
+	}
 
 	info, err := relaycommon.GenRelayInfo(c, relayFormat, request, nil)
 
@@ -610,6 +626,9 @@ func buildTestLogOther(c *gin.Context, info *relaycommon.RelayInfo, priceData ho
 	if tieredResult != nil {
 		service.InjectTieredBillingInfo(other, info, tieredResult)
 	}
+	if probeTag := common.GetContextKeyString(c, constant.ContextKeyChannelTestProbe); probeTag != "" {
+		other.SetPublic("probe", probeTag)
+	}
 	return other
 }
 
@@ -744,7 +763,14 @@ func detectErrorMessageFromJSONBytes(jsonBytes []byte) string {
 }
 
 func buildTestRequest(model string, endpointType string, channel *model.Channel, isStream bool) dto.Request {
-	testResponsesInput := json.RawMessage(`[{"role":"user","content":"hi"}]`)
+	return buildTestRequestWithPrompt(model, endpointType, channel, isStream, "hi")
+}
+
+func buildTestRequestWithPrompt(model string, endpointType string, channel *model.Channel, isStream bool, prompt string) dto.Request {
+	if strings.TrimSpace(prompt) == "" {
+		prompt = "hi"
+	}
+	testResponsesInput, _ := common.Marshal([]map[string]string{{"role": "user", "content": prompt}})
 
 	// 根据端点类型构建不同的测试请求
 	if endpointType != "" {
@@ -775,7 +801,7 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 			// 返回 OpenAIResponsesRequest
 			return &dto.OpenAIResponsesRequest{
 				Model:  model,
-				Input:  json.RawMessage(`[{"role":"user","content":"hi"}]`),
+				Input:  json.RawMessage(testResponsesInput),
 				Stream: lo.ToPtr(isStream),
 			}
 		case constant.EndpointTypeOpenAIResponseCompact:
@@ -792,7 +818,7 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 				Messages: []dto.ClaudeMessage{
 					{
 						Role:    "user",
-						Content: "hi",
+						Content: prompt,
 					},
 				},
 			}
@@ -801,7 +827,7 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 				Contents: []dto.GeminiChatContent{
 					{
 						Role:  "user",
-						Parts: []dto.GeminiPart{{Text: "hi"}},
+						Parts: []dto.GeminiPart{{Text: prompt}},
 					},
 				},
 				GenerationConfig: dto.GeminiChatGenerationConfig{
@@ -815,7 +841,7 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 				Messages: []dto.Message{
 					{
 						Role:    "user",
-						Content: "hi",
+						Content: prompt,
 					},
 				},
 				MaxTokens: lo.ToPtr(uint(16)),
@@ -852,7 +878,7 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 	if strings.Contains(strings.ToLower(model), "codex") {
 		return &dto.OpenAIResponsesRequest{
 			Model:  model,
-			Input:  json.RawMessage(`[{"role":"user","content":"hi"}]`),
+			Input:  json.RawMessage(testResponsesInput),
 			Stream: lo.ToPtr(isStream),
 		}
 	}
@@ -864,7 +890,7 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 		Messages: []dto.Message{
 			{
 				Role:    "user",
-				Content: "hi",
+				Content: prompt,
 			},
 		},
 	}

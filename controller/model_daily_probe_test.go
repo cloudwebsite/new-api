@@ -1,0 +1,79 @@
+package controller
+
+import (
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestIsUpstreamModelIgnored(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, isUpstreamModelIgnored("gpt-4o", []string{"gpt-4o"}))
+	assert.False(t, isUpstreamModelIgnored("gpt-4o-mini", []string{"gpt-4o"}))
+	assert.True(t, isUpstreamModelIgnored("gpt-4o-2024-08-06", []string{"regex:^gpt-4o"}))
+	assert.False(t, isUpstreamModelIgnored("claude-3-5-sonnet", []string{"regex:^gpt-"}))
+}
+
+func TestLooksLikeNonChatModel(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, looksLikeNonChatModel("text-embedding-3-small"))
+	assert.True(t, looksLikeNonChatModel("bge-m3"))
+	assert.False(t, looksLikeNonChatModel("gpt-4o"))
+}
+
+func TestResolveChatProbeEndpointPrefersChatEndpoints(t *testing.T) {
+	t.Parallel()
+
+	channel := &model.Channel{Type: constant.ChannelTypeOpenAI}
+	endpoint, ok := resolveChatProbeEndpoint(channel, "gpt-4o")
+	require.True(t, ok)
+	assert.Equal(t, string(constant.EndpointTypeOpenAI), endpoint)
+
+	endpoint, ok = resolveChatProbeEndpoint(channel, "text-embedding-3-small")
+	assert.False(t, ok)
+	assert.Empty(t, endpoint)
+}
+
+func TestCollectModelDailyProbeTargetsSkipsManualDisabledAndIgnored(t *testing.T) {
+	t.Parallel()
+
+	enabled := &model.Channel{
+		Id:     1,
+		Type:   constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled,
+		Models: "gpt-4o,text-embedding-3-small,ignored-model",
+	}
+	enabled.SetOtherSettings(dto.ChannelOtherSettings{
+		UpstreamModelUpdateIgnoredModels: []string{"ignored-model"},
+	})
+
+	manualDisabled := &model.Channel{
+		Id:     2,
+		Type:   constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusManuallyDisabled,
+		Models: "gpt-4o-mini",
+	}
+
+	targets := collectModelDailyProbeTargets([]*model.Channel{enabled, manualDisabled})
+	require.Len(t, targets, 1)
+	assert.Equal(t, "gpt-4o", targets[0].ModelName)
+	assert.Equal(t, string(constant.EndpointTypeOpenAI), targets[0].EndpointType)
+}
+
+func TestBuildTestRequestWithPromptUsesPing(t *testing.T) {
+	t.Parallel()
+
+	req := buildTestRequestWithPrompt("gpt-4o", string(constant.EndpointTypeOpenAI), nil, false, "ping")
+	openaiReq, ok := req.(*dto.GeneralOpenAIRequest)
+	require.True(t, ok)
+	require.Len(t, openaiReq.Messages, 1)
+	assert.Equal(t, "ping", openaiReq.Messages[0].Content)
+}

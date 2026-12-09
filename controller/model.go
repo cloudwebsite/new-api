@@ -191,6 +191,8 @@ func buildOpenAIModel(modelName string, ownerByModel map[string]string) dto.Open
 		oaiModel.OwnedBy = owner
 	}
 	oaiModel.SupportedEndpointTypes = model.GetModelSupportEndpointTypes(modelName)
+	oaiModel.Id = service.MaskModelID(oaiModel.Id)
+	oaiModel.OwnedBy = service.MaskVendorText(oaiModel.OwnedBy)
 	return oaiModel
 }
 

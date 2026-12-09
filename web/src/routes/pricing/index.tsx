@@ -16,11 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
 import z from 'zod'
 
 import { Pricing } from '@/features/pricing'
 import { getModuleAccessForGuard } from '@/lib/nav-modules'
+import {
+  isHomePageEnabled,
+  unauthenticatedRouteAction,
+} from '@/lib/site-entry'
 import { useAuthStore } from '@/stores/auth-store'
 
 const pricingSearchSchema = z.object({
@@ -41,15 +45,16 @@ export const Route = createFileRoute('/pricing/')({
   beforeLoad: async ({ context, location }) => {
     const access = await getModuleAccessForGuard(context.queryClient, 'pricing')
     if (!access.enabled) {
-      throw redirect({ to: '/' })
+      throw redirect({ to: isHomePageEnabled() ? '/' : '/dashboard' })
     }
     if (access.requireAuth) {
       const { auth } = useAuthStore.getState()
       if (!auth.user) {
-        throw redirect({
-          to: '/sign-in',
-          search: { redirect: location.href },
-        })
+        const action = unauthenticatedRouteAction(location.href)
+        if (action.kind === 'redirect') {
+          throw redirect({ to: action.to, search: action.search })
+        }
+        throw notFound()
       }
     }
   },

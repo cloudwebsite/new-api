@@ -20,7 +20,10 @@ import i18n from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
 
-import { convertDetectedLanguage } from './languages'
+import {
+  applyDocumentLanguage,
+  hasManualLanguageChoice,
+} from './manual-language'
 import en from './locales/en.json'
 import fr from './locales/fr.json'
 import ja from './locales/ja.json'
@@ -39,12 +42,30 @@ export const resources = {
   zhTW,
 } as const
 
+const manualLanguageDetector = {
+  name: 'manualLanguageFlag',
+  lookup() {
+    // Without an explicit manual choice, ignore legacy i18nextLng and stay on English.
+    if (!hasManualLanguageChoice()) {
+      return 'en'
+    }
+    return undefined
+  },
+  cacheUserLanguage() {
+    // Persistence of the language value stays with the localStorage detector.
+  },
+}
+
+const languageDetector = new LanguageDetector()
+languageDetector.addDetector(manualLanguageDetector)
+
 i18n
-  .use(LanguageDetector)
+  .use(languageDetector)
   .use(initReactI18next)
   .init({
     resources,
     fallbackLng: 'en',
+    lng: hasManualLanguageChoice() ? undefined : 'en',
     supportedLngs: ['en', 'zhCN', 'fr', 'ru', 'ja', 'vi', 'zhTW'],
     load: 'currentOnly',
     nsSeparator: false, // Allow literal colons in keys (e.g., URLs, labels)
@@ -53,12 +74,17 @@ i18n
       escapeValue: false, // not needed for react as it escapes by default
     },
     detection: {
-      order: ['localStorage', 'navigator'],
+      // No navigator / querystring / htmlTag / cookie — only a manual choice.
+      order: ['manualLanguageFlag', 'localStorage'],
       caches: ['localStorage'],
-      // Browsers report `zh-CN`/`zh-TW`/`zh`; map them onto our `zhCN`/`zhTW`
-      // codes (non-Chinese codes pass through for normal supportedLngs matching).
-      convertDetectedLanguage,
     },
   })
+  .then(() => {
+    applyDocumentLanguage(i18n.resolvedLanguage || i18n.language || 'en')
+  })
+
+i18n.on('languageChanged', (language) => {
+  applyDocumentLanguage(language)
+})
 
 export default i18n

@@ -32,6 +32,7 @@ import (
 	"github.com/QuantumNous/new-api/router"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/service/selfupdate"
 	_ "github.com/QuantumNous/new-api/setting/performance_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -58,11 +59,15 @@ func main() {
 	})
 	kitutil.SetSystemErrorLogging(common.SysError)
 
-	err := InitResources()
-	if err != nil {
-		common.FatalLog(common.LogText("failed to initialize resources: %s", err.Error()))
-		return
-	}
+		err := InitResources()
+		if err != nil {
+			bin := selfupdate.Default().BinaryPath()
+			if bin != "" && selfupdate.RollbackOnBootFailure(bin, err.Error()) {
+				common.SysError(common.LogText("startup failed after update; rolled back previous binary: %s", err.Error()))
+			}
+			common.FatalLog(common.LogText("failed to initialize resources: %s", err.Error()))
+			return
+		}
 
 	common.SysLog(common.LogText("New API %s started", common.Version))
 	if os.Getenv("GIN_MODE") != "debug" {
@@ -251,6 +256,11 @@ func main() {
 	time.Sleep(100 * time.Millisecond)
 
 	common.LogStartupSuccess(startTime, host, port)
+	if bin := selfupdate.Default().BinaryPath(); bin != "" {
+		if err := selfupdate.MarkOK(bin, 3); err != nil {
+			common.SysError(common.LogText("failed to clear update pending state: %s", err.Error()))
+		}
+	}
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -269,6 +279,17 @@ func main() {
 		model.SaveQuotaDataCache()
 	}
 	common.SysLog(common.LogText("server exited"))
+	if selfupdate.RestartRequested() {
+		kind := selfupdate.DetectSupervisor()
+		bin := selfupdate.Default().BinaryPath()
+		if kind == "none" && bin != "" {
+			common.SysLog(common.LogText("restarting process in place (%s)", bin))
+			if err := selfupdate.RestartSelf(bin); err != nil {
+				common.SysError(common.LogText("in-place restart failed: %s", err.Error()))
+			}
+		}
+		os.Exit(0)
+	}
 }
 
 func InjectUmamiAnalytics() {

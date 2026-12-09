@@ -147,6 +147,8 @@ export type SiteSettings = {
   Footer: string
   About: string
   HomePageContent: string
+  HomePageEnabled: boolean
+  LoginPath: string
   ServerAddress: string
   TaskPublicAddress: string
   'general_setting.docs_link': string
@@ -268,6 +270,9 @@ export type ModelSettings = {
   'group_ratio_setting.group_special_usable_group': string
   'model_deployment.ionet.api_key': string
   'model_deployment.ionet.enabled': boolean
+  'model_mask_setting.enabled': boolean
+  'model_mask_setting.rules_saved': boolean
+  'model_mask_setting.rules': string
 }
 
 export type BillingSettings = {

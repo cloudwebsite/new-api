@@ -18,8 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { QueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { t } from 'i18next'
+import i18n, { t } from 'i18next'
 
+import { getSavedLanguage } from '@/features/auth/lib/auth-redirect'
+import { markManualLanguageChoice } from '@/i18n/manual-language'
 import { publishAuthSessionEvent } from '@/lib/auth-session-sync'
 import { hasSessionHint } from '@/lib/session-hint'
 import {
@@ -29,6 +31,15 @@ import {
   type AuthUser,
   type LoginSession,
 } from '@/stores/auth-store'
+
+async function applySavedInterfaceLanguage(user: AuthUser): Promise<void> {
+  const savedLang = getSavedLanguage(user)
+  if (!savedLang) return
+  markManualLanguageChoice()
+  if (savedLang !== i18n.language) {
+    await i18n.changeLanguage(savedLang)
+  }
+}
 
 export type RefreshOutcome =
   | { kind: 'authenticated'; bundle: AuthBundle }
@@ -154,6 +165,7 @@ export function applyAuthBundle(
   const previousSID = useAuthStore.getState().auth.session?.sid
   authEpoch += 1
   useAuthStore.getState().auth.setBundle(bundle)
+  void applySavedInterfaceLanguage(bundle.user)
   if (synchronizeTabs && previousSID !== bundle.session.sid) {
     publishAuthSessionEvent('authenticated', bundle.session.sid)
   }

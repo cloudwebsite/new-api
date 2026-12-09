@@ -20,6 +20,7 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
+	service.RegisterSystemTaskHandler(modelDailyProbeHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
 	service.RegisterSystemTaskHandler(systemTaskCleanupHandler{})
@@ -157,6 +158,36 @@ func (modelUpdateHandler) Run(ctx context.Context, task *model.SystemTask, runne
 		return
 	}
 	summary := runChannelUpstreamModelUpdateTaskOnce(ctx, payload.Manual, !payload.Manual, service.NewSystemTaskProgressReporter(task, runnerID))
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+// modelDailyProbeHandler wakes once a minute while enabled, then probes chat
+// models only when the configured local hour arrives (or a manual trigger asks).
+type modelDailyProbeHandler struct{}
+
+func (modelDailyProbeHandler) Type() string { return model.SystemTaskTypeModelDailyProbe }
+
+func (modelDailyProbeHandler) Enabled() bool {
+	return operation_setting.GetModelDailyProbeSetting().Enabled
+}
+
+func (modelDailyProbeHandler) Interval() time.Duration { return time.Minute }
+
+func (modelDailyProbeHandler) NewPayload() any {
+	return modelDailyProbeTaskPayload{}
+}
+
+func (modelDailyProbeHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	payload := modelDailyProbeTaskPayload{}
+	if err := task.DecodePayload(&payload); err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
+		return
+	}
+	summary, err := runModelDailyProbeTask(ctx, payload.Manual, service.NewSystemTaskProgressReporter(task, runnerID))
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
 }
 

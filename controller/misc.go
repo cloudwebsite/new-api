@@ -91,6 +91,9 @@ func GetStatus(c *gin.Context) {
 		"register_enabled":              common.RegisterEnabled,
 		"password_login_enabled":        common.PasswordLoginEnabled,
 		"password_register_enabled":     common.PasswordRegisterEnabled,
+		"home_page_enabled":             common.HomePageEnabled,
+		// Reveals only whether the login page left /sign-in; never the custom path.
+		"login_path_customized":         !common.IsDefaultLoginPath(),
 		"default_use_auto_group":        setting.DefaultUseAutoGroup,
 
 		"password_login_encryption_enabled": common.PasswordLoginEncryptionEnabled,
@@ -211,6 +214,10 @@ func GetMidjourney(c *gin.Context) {
 }
 
 func GetHomePageContent(c *gin.Context) {
+	if !common.HomePageEnabled {
+		c.Status(http.StatusNotFound)
+		return
+	}
 	common.OptionMapRWMutex.RLock()
 	homePageContent := common.OptionMap["HomePageContent"]
 	common.OptionMapRWMutex.RUnlock()

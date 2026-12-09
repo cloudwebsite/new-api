@@ -48,6 +48,8 @@ func InitOptionMap() {
 	common.OptionMap["WeChatAuthEnabled"] = strconv.FormatBool(common.WeChatAuthEnabled)
 	common.OptionMap["TurnstileCheckEnabled"] = strconv.FormatBool(common.TurnstileCheckEnabled)
 	common.OptionMap["RegisterEnabled"] = strconv.FormatBool(common.RegisterEnabled)
+	common.OptionMap["HomePageEnabled"] = strconv.FormatBool(common.HomePageEnabled)
+	common.OptionMap["LoginPath"] = common.LoginPath
 	common.OptionMap["AutomaticDisableChannelEnabled"] = strconv.FormatBool(common.AutomaticDisableChannelEnabled)
 	common.OptionMap["AutomaticEnableChannelEnabled"] = strconv.FormatBool(common.AutomaticEnableChannelEnabled)
 	common.OptionMap["LogConsumeEnabled"] = strconv.FormatBool(common.LogConsumeEnabled)
@@ -246,9 +248,12 @@ func validateOptionValue(key string, value string) error {
 	if err := operation_setting.ValidateEpaySignOption(key, value); err != nil {
 		return err
 	}
-	if err := operation_setting.ValidateModelSquareOption(key, value); err != nil {
-		return err
-	}
+		if err := operation_setting.ValidateModelSquareOption(key, value); err != nil {
+			return err
+		}
+		if err := operation_setting.ValidateModelMaskOption(key, value); err != nil {
+			return err
+		}
 	if key == "EmailProvider" || key == "ResendApiKey" || key == "ResendFrom" {
 		if key == "EmailProvider" && value != "smtp" && value != "resend" {
 			return common.NewMessage("Email sending method must be SMTP or Resend")
@@ -273,8 +278,18 @@ func validateOptionValue(key string, value string) error {
 	if key == operation_setting.ToolPriceOptionKey {
 		return operation_setting.ValidateToolPricesJSON(value)
 	}
-	if key == operation_setting.ChannelTestConcurrencyOptionKey {
+	if key == "LoginPath" {
+		return common.ValidateLoginPathOption(value)
+	}
+	if key == operation_setting.ChannelTestConcurrencyOptionKey ||
+		key == operation_setting.ModelDailyProbeConcurrencyOptionKey {
 		return operation_setting.ValidateChannelTestConcurrency(value)
+	}
+	if key == operation_setting.ModelDailyProbeHourOptionKey {
+		return operation_setting.ValidateModelDailyProbeHour(value)
+	}
+	if key == operation_setting.ModelDailyProbeFailureThresholdOptionKey {
+		return operation_setting.ValidateModelDailyProbeFailureThreshold(value)
 	}
 	if key == operation_setting.LogMaxRangeDaysOptionKey {
 		return operation_setting.ValidateLogMaxRangeDays(value)
@@ -437,6 +452,8 @@ func updateOptionMap(key string, value string) (err error) {
 			common.TurnstileCheckEnabled = boolValue
 		case "RegisterEnabled":
 			common.RegisterEnabled = boolValue
+		case "HomePageEnabled":
+			common.HomePageEnabled = boolValue
 		case "EmailDomainRestrictionEnabled":
 			common.EmailDomainRestrictionEnabled = boolValue
 		case "EmailAliasRestrictionEnabled":
@@ -523,6 +540,13 @@ func updateOptionMap(key string, value string) (err error) {
 		common.SMTPToken = value
 	case "ServerAddress":
 		system_setting.ServerAddress = value
+	case "LoginPath":
+		normalized, normalizeErr := common.NormalizeLoginPath(value)
+		if normalizeErr != nil {
+			return normalizeErr
+		}
+		common.LoginPath = normalized
+		common.OptionMap["LoginPath"] = normalized
 	case "TaskPublicAddress":
 		system_setting.TaskPublicAddress = value
 	case "WorkerUrl":
@@ -744,13 +768,20 @@ func handleConfigUpdate(key, value string) bool {
 	}
 	config.UpdateConfigFromMap(cfg, configMap)
 
-	// 特定配置的后处理
-	if configName == "performance_setting" {
-		performance_setting.UpdateAndSync()
-	} else if configName == "billing_setting" {
-		InvalidatePricingCache()
-		ratio_setting.InvalidateExposedDataCache()
-	}
+		// 特定配置的后处理
+		if configName == "performance_setting" {
+			performance_setting.UpdateAndSync()
+		} else if configName == "billing_setting" {
+			InvalidatePricingCache()
+			ratio_setting.InvalidateExposedDataCache()
+		} else if configName == "model_mask_setting" && configKey == "rules_saved" && value == "false" {
+			setting := operation_setting.GetModelMaskSetting()
+			setting.Rules = operation_setting.DefaultModelMaskRules()
+			setting.RulesSaved = false
+			if encoded, err := common.Marshal(setting.Rules); err == nil {
+				common.OptionMap["model_mask_setting.rules"] = string(encoded)
+			}
+		}
 
-	return true // 已处理
-}
+		return true // 已处理
+	}

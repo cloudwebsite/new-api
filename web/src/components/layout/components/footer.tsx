@@ -23,7 +23,9 @@ import { useTranslation } from 'react-i18next'
 import { HtmlContent } from '@/components/html-content'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { resolveHomeHref } from '@/lib/site-entry'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 interface FooterLink {
   text: string
@@ -158,6 +160,14 @@ export function Footer(props: FooterProps) {
     footerHtml,
     demoSiteEnabled,
   } = useSystemConfig()
+  const { status } = useStatus()
+  const isAuthenticated = !!useAuthStore((state) => state.auth.user)
+  const homeHref =
+    resolveHomeHref({
+      isAuthenticated,
+      homePageEnabled: status?.home_page_enabled !== false,
+      loginPathCustomized: status?.login_path_customized === true,
+    }) ?? '/dashboard'
 
   const displayLogo = systemLogo || props.logo || '/logo.png'
   const displayName = systemName || props.name || 'New API'
@@ -256,7 +266,7 @@ export function Footer(props: FooterProps) {
         <div className='flex flex-col justify-between gap-10 md:flex-row md:gap-16'>
           {/* Brand column */}
           <div className='shrink-0'>
-            <Link to='/' className='group flex items-center gap-2.5'>
+            <Link to={homeHref} className='group flex items-center gap-2.5'>
               <img
                 src={displayLogo}
                 alt={displayName}

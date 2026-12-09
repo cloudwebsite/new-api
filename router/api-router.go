@@ -358,6 +358,15 @@ func SetApiRouter(router *gin.Engine) {
 			systemInfoRoute.DELETE("/instances/:node_name", controller.DeleteStaleSystemInstance)
 		}
 
+		selfUpdateRoute := apiRouter.Group("/system/update")
+		selfUpdateRoute.Use(middleware.RootAuth())
+		{
+			selfUpdateRoute.GET("/status", controller.GetSelfUpdateStatus)
+			selfUpdateRoute.POST("/check", controller.CheckSelfUpdate)
+			selfUpdateRoute.POST("/apply", controller.ApplySelfUpdate)
+			selfUpdateRoute.POST("/rollback", controller.RollbackSelfUpdate)
+		}
+
 		dataRoute := apiRouter.Group("/data")
 		dataRoute.GET("/perf-metrics/summary", middleware.DisableCache(), middleware.AdminAuth(), controller.GetDashboardPerfMetricsSummary)
 		dataRoute.GET("/", middleware.AdminAuth(), controller.GetAllQuotaDates)

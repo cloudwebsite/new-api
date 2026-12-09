@@ -25,6 +25,8 @@ import {
   sanitizeAuthRedirect,
 } from '@/features/auth/lib/auth-redirect'
 import { applyAuthBundle, isAuthBundle } from '@/lib/api'
+import { markManualLanguageChoice } from '@/i18n/manual-language'
+import { denyUnauthenticatedConsoleAccess } from '@/lib/site-entry'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { useAuthStore, type AuthBundle } from '@/stores/auth-store'
 
@@ -59,8 +61,11 @@ export function useAuthRedirect() {
       }
       applyAuthBundle(bundle)
       const savedLang = getSavedLanguage(bundle.user)
-      if (savedLang && savedLang !== i18n.language) {
-        await i18n.changeLanguage(savedLang)
+      if (savedLang) {
+        markManualLanguageChoice()
+        if (savedLang !== i18n.language) {
+          await i18n.changeLanguage(savedLang)
+        }
       }
 
       const targetPath =
@@ -105,10 +110,13 @@ export function useAuthRedirect() {
   )
 
   /**
-   * Redirect to login page
+   * Redirect to login page. When the login path is customized, stay on the
+   * current URL and show the same 404 as an unknown path.
    */
   const redirectToLogin = useCallback(() => {
-    void navigate({ to: '/sign-in', replace: true })
+    denyUnauthenticatedConsoleAccess(() => {
+      void navigate({ to: '/sign-in', replace: true })
+    })
   }, [navigate])
 
   /**

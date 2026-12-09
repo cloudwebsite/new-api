@@ -220,6 +220,108 @@ docker compose up -d
 docker compose logs -f new-api
 ```
 
+### 二进制部署（Linux amd64 + 进程守护）
+
+发布页只提供 **Linux amd64** 静态二进制（产物名形如 `new-api-vX.Y.Z`）。适合单机、宝塔面板「进程守护管理器」（Supervisor）或系统自带 `supervisord`。以下以 `/opt/new-api` 为例；目录可按机器改。
+
+#### 1. 准备目录与二进制
+
+```bash
+sudo mkdir -p /opt/new-api/data /opt/new-api/logs
+cd /opt/new-api
+# 从 Releases 下载对应版本，把可执行文件改名为 new-api
+sudo curl -L -o new-api "https://github.com/cloudwebsite/new-api/releases/download/vX.Y.Z/new-api-vX.Y.Z"
+sudo chmod 755 new-api
+```
+
+在 `/opt/new-api` 创建 `.env`（进程工作目录必须指向这里，程序会自动加载同目录 `.env`）。完整变量见 [`.env.example`](./.env.example)。
+
+**方案 A：SQLite（单机默认）**
+
+不设置 `SQL_DSN` 时使用 SQLite。建议固定库文件路径并持久化 `data` 目录：
+
+```bash
+# /opt/new-api/.env
+HOST=127.0.0.1
+PORT=3000
+SESSION_SECRET=请换成 openssl_rand_hex_32_的结果
+SQLITE_PATH=/opt/new-api/data/one-api.db
+# 可选：REDIS_CONN_STRING=redis://127.0.0.1:6379/0
+```
+
+**方案 B：MySQL ≥ 5.7.8**
+
+先建库（字符集需能存中文，推荐 `utf8mb4`），再写连接串：
+
+```sql
+CREATE DATABASE `new_api` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'newapi'@'127.0.0.1' IDENTIFIED BY '换成强密码';
+GRANT ALL PRIVILEGES ON `new_api`.* TO 'newapi'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+```bash
+# /opt/new-api/.env
+HOST=127.0.0.1
+PORT=3000
+SESSION_SECRET=请换成 openssl_rand_hex_32_的结果
+SQL_DSN=newapi:换成强密码@tcp(127.0.0.1:3306)/new_api?parseTime=true&charset=utf8mb4
+# 可选：REDIS_CONN_STRING=redis://127.0.0.1:6379/0
+```
+
+先手工试跑一次，确认能监听再交给进程守护：
+
+```bash
+cd /opt/new-api
+./new-api
+# 浏览器打开 http://127.0.0.1:3000 ，完成初始化向导后 Ctrl+C 结束
+```
+
+#### 2. 用 Supervisor / 宝塔「进程守护管理器」托管
+
+与宝塔进程守护配置一致：可执行文件权限 `755`，配置里写绝对路径、`directory` 指向应用目录、`autorestart=true`。
+
+**宝塔面板**
+
+1. 软件商店安装「进程守护管理器」（Supervisor），确认 `supervisord` 服务已启动。
+2. 添加守护进程，名称例如 `new-api`，启动用户选有权限读写 `/opt/new-api` 的系统用户（常见 `www` 或 `root`）。
+3. 启动命令填：`/opt/new-api/new-api`
+4. 运行目录填：`/opt/new-api`
+5. 保存后启动；日志一般在 `/www/server/panel/plugin/supervisor/log/`。
+
+若面板只生成 ini，内容可对照下面。
+
+**直接写 Supervisor 配置（宝塔 profile 或 `/etc/supervisor/conf.d/`）**
+
+```ini
+[program:new-api]
+command=/opt/new-api/new-api
+directory=/opt/new-api
+autorestart=true
+startsecs=3
+startretries=3
+stdout_logfile=/opt/new-api/logs/new-api.out.log
+stderr_logfile=/opt/new-api/logs/new-api.err.log
+stdout_logfile_maxbytes=2MB
+stderr_logfile_maxbytes=2MB
+user=www
+priority=999
+numprocs=1
+process_name=%(program_name)s_%(process_num)02d
+```
+
+加载并启动：
+
+```bash
+# 宝塔常见路径
+sudo supervisorctl update
+sudo supervisorctl start new-api:
+sudo supervisorctl status new-api:
+# 系统包 supervisord 时，配置放到 /etc/supervisor/conf.d/new-api.ini 后同样执行上述命令
+```
+
+对外提供 HTTPS 时，用 Nginx/Caddy 反代到 `127.0.0.1:3000`，并按需设置 `SESSION_COOKIE_SECURE=true` 与 `SESSION_COOKIE_TRUSTED_URL`。流式接口与 WebSocket 需关闭缓冲、允许 Upgrade。多节点不要用本机 SQLite，应共用 MySQL（或 PostgreSQL）与同一套 `SESSION_SECRET`。
+
 ### 存储与配置
 
 | 组件 | 可选方案 |
@@ -227,7 +329,7 @@ docker compose logs -f new-api
 | 主数据库 | SQLite、MySQL ≥ 5.7.8、PostgreSQL ≥ 9.6 |
 | 独立日志库 | 通过 `LOG_SQL_DSN` 配置，额外支持 ClickHouse |
 | 缓存 | 可选 Redis 与内存缓存；多节点需要共享限流额度时使用共享 Redis |
-| 容器平台 | Linux amd64 / arm64 |
+| 发布产物 | Linux amd64 二进制 |
 
 | 环境变量 | 用途 |
 | --- | --- |
@@ -244,7 +346,7 @@ docker compose logs -f new-api
 
 正式部署时使用 HTTPS，并配置反向代理支持流式响应与 WebSocket 升级。持久化并备份数据库和挂载数据。多节点必须共用主数据库和鉴权密钥；独立 Redis 或内存限流器会按节点分别计数。不同拓扑下的会话传播行为见鉴权文档。
 
-从[发布页](https://github.com/QuantumNous/new-api/releases)选择明确的镜像版本，阅读升级说明并先备份再升级。`latest` 会随发布构建变化；已有实例应按实际版本评估迁移与兼容性。
+从[发布页](https://github.com/cloudwebsite/new-api/releases)选择明确的二进制版本，阅读升级说明并先备份再升级；已有实例应按实际版本评估迁移与兼容性。
 
 <a id="development"></a>
 

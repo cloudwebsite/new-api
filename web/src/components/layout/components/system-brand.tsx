@@ -26,7 +26,9 @@ import {
 } from '@/components/ui/sidebar'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { resolveHomeHref } from '@/lib/site-entry'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 type SystemBrandProps = {
   defaultName?: string
@@ -54,17 +56,20 @@ export function SystemBrand(props: SystemBrandProps) {
   const name = status?.system_name || props.defaultName || 'New API'
   const version =
     status?.version || props.defaultVersion || t('Unknown version')
+  const isAuthenticated = !!useAuthStore((state) => state.auth.user)
+  const homeHref = resolveHomeHref({
+    isAuthenticated,
+    homePageEnabled: status?.home_page_enabled !== false,
+    loginPathCustomized: status?.login_path_customized === true,
+  })
 
   if (variant === 'inline') {
-    return (
-      <Link
-        to='/'
-        aria-label={t('Go to home')}
-        className={cn(
-          'text-foreground inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium transition-colors outline-none select-none',
-          'hover:bg-accent focus-visible:ring-ring/40 focus-visible:ring-2'
-        )}
-      >
+    const brandClassName = cn(
+      'text-foreground inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium transition-colors outline-none select-none',
+      'hover:bg-accent focus-visible:ring-ring/40 focus-visible:ring-2'
+    )
+    const brandContent = (
+      <>
         <div className='flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md'>
           <img
             src={logo}
@@ -73,6 +78,18 @@ export function SystemBrand(props: SystemBrandProps) {
           />
         </div>
         <span className='max-w-[12rem] truncate'>{name}</span>
+      </>
+    )
+    if (!homeHref) {
+      return (
+        <div aria-label={t('Go to home')} className={brandClassName}>
+          {brandContent}
+        </div>
+      )
+    }
+    return (
+      <Link to={homeHref} aria-label={t('Go to home')} className={brandClassName}>
+        {brandContent}
       </Link>
     )
   }

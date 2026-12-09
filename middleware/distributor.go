@@ -51,6 +51,21 @@ func Distribute() func(c *gin.Context) {
 			abortWithOpenAiMessage(c, invalidRequestStatus(err), i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 			return
 		}
+		if modelRequest != nil && modelRequest.Model != "" {
+			if service.IsMaskedKeywordModel(modelRequest.Model) {
+				// Reject real keywords with the same shape as an unknown model,
+				// without echoing the keyword back to the client.
+				usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+				abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
+					"Group": usingGroup,
+					"Model": "requested",
+				}))
+				return
+			}
+			if realName, ok := service.UnmaskModelID(modelRequest.Model); ok {
+				modelRequest.Model = realName
+			}
+		}
 		_, pinned, _ := constraints.ResolvedPin()
 		if !pinned {
 			// Select a channel for the user

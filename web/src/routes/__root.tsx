@@ -30,6 +30,7 @@ import { useEffect } from 'react'
 import { NavigationProgress } from '@/components/navigation-progress'
 import { Toaster } from '@/components/ui/sonner'
 import { ThemeCustomizationProvider } from '@/context/theme-customization-provider'
+import { SignIn } from '@/features/auth/sign-in'
 import { saveAffiliateCode } from '@/features/auth/lib/storage'
 import { GeneralError } from '@/features/errors/general-error'
 import { NotFoundError } from '@/features/errors/not-found-error'
@@ -42,11 +43,36 @@ import {
 } from '@/lib/auth-session'
 import { subscribeAuthSessionEvents } from '@/lib/auth-session-sync'
 import { resolveLegacyRoute } from '@/lib/legacy-route'
+import {
+  denyUnauthenticatedConsoleAccess,
+  isMarkedLoginPage,
+} from '@/lib/site-entry'
 import { useAuthStore } from '@/stores/auth-store'
+import {
+  clearSoftNotFound,
+  useSoftNotFoundStore,
+} from '@/stores/soft-not-found-store'
+
+function RootNotFound() {
+  const navigate = useNavigate()
+  const user = useAuthStore((state) => state.auth.user)
+
+  useEffect(() => {
+    if (isMarkedLoginPage() && user) {
+      void navigate({ to: '/dashboard', replace: true })
+    }
+  }, [navigate, user])
+
+  if (isMarkedLoginPage()) {
+    return <SignIn />
+  }
+  return <NotFoundError />
+}
 
 function RootComponent() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const softNotFound = useSoftNotFoundStore((state) => state.active)
 
   // Load system configuration (logo, system name, etc.) from backend
   useSystemConfig({ autoLoad: true })
@@ -65,6 +91,9 @@ function RootComponent() {
         const previousSID = previousState.auth.session?.sid
         if (sid !== previousSID) {
           queryClient.clear()
+        }
+        if (sid) {
+          clearSoftNotFound()
         }
       }),
     [queryClient]
@@ -86,7 +115,9 @@ function RootComponent() {
 
         if (currentSID && event.sid === currentSID) {
           clearAuthenticatedClientState(queryClient, false)
-          void navigate({ to: '/sign-in', replace: true })
+          denyUnauthenticatedConsoleAccess(() => {
+            void navigate({ to: '/sign-in', replace: true })
+          })
         }
       }),
     [navigate, queryClient]
@@ -95,7 +126,7 @@ function RootComponent() {
   return (
     <ThemeCustomizationProvider>
       <NavigationProgress />
-      <Outlet />
+      {softNotFound ? <NotFoundError /> : <Outlet />}
       <Toaster closeButton duration={5000} position='top-center' richColors />
       {import.meta.env.MODE === 'development' && (
         <>
@@ -115,6 +146,8 @@ export const Route = createRootRouteWithContext<{
 }>()({
   // 应用初始化与路由解析前统一校验会话
   beforeLoad: async ({ location }) => {
+    clearSoftNotFound()
+
     const legacyTarget = resolveLegacyRoute(location.href)
     if (legacyTarget) {
       throw redirect({ href: legacyTarget, replace: true })
@@ -149,6 +182,6 @@ export const Route = createRootRouteWithContext<{
     }
   },
   component: RootComponent,
-  notFoundComponent: NotFoundError,
+  notFoundComponent: RootNotFound,
   errorComponent: GeneralError,
 })

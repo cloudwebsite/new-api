@@ -91,4 +91,8 @@ const (
 	ContextKeyTokenAuditParams ContextKey = "token_audit_params"
 	// ContextKeyTokenAuditSucceeded disambiguates token responses that exceed the audit buffer.
 	ContextKeyTokenAuditSucceeded ContextKey = "token_audit_succeeded"
+
+	// ContextKeyChannelTestProbe marks a synthetic channel test as a daily model
+	// probe so consume logs can carry probe=model_daily.
+	ContextKeyChannelTestProbe ContextKey = "channel_test_probe"
 )
