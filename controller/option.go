@@ -86,7 +86,10 @@ func GetOptions(c *gin.Context) {
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
-		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
+		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" ||
+			k == operation_setting.ModelMaskEnabledOptionKey ||
+			k == operation_setting.ModelMaskRulesSavedKey ||
+			k == operation_setting.ModelMaskRulesOptionKey {
 			continue
 		}
 		value := common.Interface2String(v)
@@ -124,6 +127,19 @@ func GetOptions(c *gin.Context) {
 		}
 		options = append(options, &model.Option{Key: key, Value: string(encoded)})
 	}
+	// Overlay live model-mask state (direction-normalized rules) so the admin
+	// form matches what /api/pricing and /v1/chat/completions actually use.
+	mask := operation_setting.GetModelMaskSetting()
+	rulesJSON, err := common.Marshal(operation_setting.EffectiveModelMaskRules())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	options = append(options,
+		&model.Option{Key: operation_setting.ModelMaskEnabledOptionKey, Value: strconv.FormatBool(mask.Enabled)},
+		&model.Option{Key: operation_setting.ModelMaskRulesSavedKey, Value: strconv.FormatBool(mask.RulesSaved)},
+		&model.Option{Key: operation_setting.ModelMaskRulesOptionKey, Value: string(rulesJSON)},
+	)
 	options = append(options, &model.Option{
 		Key:   "CompletionRatioMeta",
 		Value: buildCompletionRatioMetaValue(optionValues),

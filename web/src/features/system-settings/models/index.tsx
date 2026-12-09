@@ -69,6 +69,8 @@ const defaultModelSettings: ModelSettings = {
   'model_mask_setting.enabled': false,
   'model_mask_setting.rules_saved': false,
   'model_mask_setting.rules': '[]',
+  'public_model_catalog.enabled': false,
+  'public_model_catalog.vendor_ids': '[]',
 }
 
 export function ModelSettings() {

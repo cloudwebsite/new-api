@@ -113,6 +113,19 @@ func GetVendors() []PricingVendor {
 	return vendorsList
 }
 
+// GetModelVendorID 按定价缓存查模型所属厂商；未挂厂商或定价未就绪返回 0。
+func GetModelVendorID(modelName string) int {
+	if modelName == "" || DB == nil {
+		return 0
+	}
+	for _, item := range GetPricing() {
+		if item.ModelName == modelName {
+			return item.VendorID
+		}
+	}
+	return 0
+}
+
 func GetModelSupportEndpointTypes(model string) []constant.EndpointType {
 	if model == "" {
 		return make([]constant.EndpointType, 0)

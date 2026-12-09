@@ -30,7 +30,10 @@ export function usePricingData(enabled = true) {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['pricing'],
     queryFn: async () => requireServerSuccess(await getPricing()),
-    staleTime: 5 * 60 * 1000,
+    // Masking rules can change from system settings; avoid long-lived stale
+    // Model Square names after the admin toggles model_mask_setting.
+    staleTime: 30 * 1000,
+    refetchOnMount: 'always',
     enabled,
   })
 

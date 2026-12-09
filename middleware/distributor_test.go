@@ -691,3 +691,10 @@ func TestSharedEndpointRebindsToBoundNewAPIExtension(t *testing.T) {
 	assert.Equal(t, "alpha", c.GetString("task_plugin_key"), "the first bound candidate executes regardless of the earlier pin")
 	assert.Equal(t, "alpha", c.MustGet(jsplugin.ContextKeyPinnedEndpoint).(jsplugin.PinnedEndpoint).Plugin.Meta.Key)
 }
+
+func TestTokenVendorLimitAllowsRejectsEmptyOrUnmapped(t *testing.T) {
+	assert.False(t, TokenVendorLimitAllows(nil, "gpt-4o"))
+	assert.False(t, TokenVendorLimitAllows(map[int]bool{}, "gpt-4o"))
+	assert.False(t, TokenVendorLimitAllows(map[int]bool{1: true}, "definitely-missing-model-xyz"))
+	assert.False(t, TokenVendorLimitAllows(map[int]bool{0: true}, "definitely-missing-model-xyz"))
+}

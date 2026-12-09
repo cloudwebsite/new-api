@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -265,6 +266,17 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
+	vendorLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled)
+	var tokenVendorLimit map[int]bool
+	if vendorLimitEnable {
+		s, ok := common.GetContextKey(c, constant.ContextKeyTokenVendorLimit)
+		if ok {
+			tokenVendorLimit, _ = s.(map[int]bool)
+		}
+		if tokenVendorLimit == nil {
+			tokenVendorLimit = map[int]bool{}
+		}
+	}
 	models := service.GetGroupsEnabledModels(ownerGroups)
 	for _, modelName := range models {
 		if modelLimitEnable {
@@ -272,6 +284,9 @@ func ListModels(c *gin.Context, modelType int) {
 			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
 				continue
 			}
+		}
+		if vendorLimitEnable && !middleware.TokenVendorLimitAllows(tokenVendorLimit, modelName) {
+			continue
 		}
 		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
 			continue

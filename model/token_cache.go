@@ -98,8 +98,8 @@ if redis.call('EXISTS', KEYS[2]) == 1 then
   return 0
 end
 local exists = redis.call('EXISTS', KEYS[1])
-if exists == 1 and (ARGV[21] ~= 'true' or (redis.call('HGET', KEYS[1], 'CacheMAC') or '') ~= ARGV[22]) then
-  redis.call('EXPIRE', KEYS[1], ARGV[18])
+if exists == 1 and (ARGV[23] ~= 'true' or (redis.call('HGET', KEYS[1], 'CacheMAC') or '') ~= ARGV[24]) then
+  redis.call('EXPIRE', KEYS[1], ARGV[20])
   return 2
 end
 redis.call('HDEL', KEYS[1], 'DeletedAt')
@@ -107,15 +107,16 @@ redis.call('HSET', KEYS[1],
   'Id', ARGV[1], 'UserId', ARGV[2], 'Status', ARGV[3], 'Name', ARGV[4],
   'CreatedTime', ARGV[5], 'ExpiredTime', ARGV[7],
   'UnlimitedQuota', ARGV[8], 'ModelLimitsEnabled', ARGV[9], 'ModelLimits', ARGV[10],
-  'AllowIps', ARGV[11], 'Group', ARGV[12], 'CrossGroupRetry', ARGV[13],
-  'AutoGroups', ARGV[14], 'AllowUserQuotaQuery', ARGV[17],
-  'CacheExpiresAt', ARGV[19], 'CacheMAC', ARGV[20])
-for _, counter in ipairs({{'AccessedTime', ARGV[6]}, {'RemainQuota', ARGV[15]}, {'UsedQuota', ARGV[16]}}) do
+  'VendorLimitsEnabled', ARGV[11], 'VendorLimits', ARGV[12],
+  'AllowIps', ARGV[13], 'Group', ARGV[14], 'CrossGroupRetry', ARGV[15],
+  'AutoGroups', ARGV[16], 'AllowUserQuotaQuery', ARGV[19],
+  'CacheExpiresAt', ARGV[21], 'CacheMAC', ARGV[22])
+for _, counter in ipairs({{'AccessedTime', ARGV[6]}, {'RemainQuota', ARGV[17]}, {'UsedQuota', ARGV[18]}}) do
   if not string.match(redis.call('HGET', KEYS[1], counter[1]) or '', '^-?%d+$') then
     redis.call('HSET', KEYS[1], counter[1], counter[2])
   end
 end
-redis.call('EXPIRE', KEYS[1], ARGV[18])
+redis.call('EXPIRE', KEYS[1], ARGV[20])
 if exists == 1 then
   return 2
 end
@@ -127,7 +128,8 @@ return 1`
 		token.Id, token.UserId, token.Status, token.Name,
 		token.CreatedTime, token.AccessedTime, token.ExpiredTime,
 		strconv.FormatBool(token.UnlimitedQuota), strconv.FormatBool(token.ModelLimitsEnabled),
-		token.ModelLimits, allowIps, token.Group, strconv.FormatBool(token.CrossGroupRetry),
+		token.ModelLimits, strconv.FormatBool(token.VendorLimitsEnabled), token.VendorLimits,
+		allowIps, token.Group, strconv.FormatBool(token.CrossGroupRetry),
 		token.AutoGroups, token.RemainQuota, token.UsedQuota,
 		strconv.FormatBool(token.AllowUserQuotaQuery),
 		tokenCacheTTLSeconds(),

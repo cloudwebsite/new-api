@@ -39,10 +39,31 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 	return filtered
 }
 
+// filterPricingByPublicVendors 匿名定价专用：开关开时仅保留白名单厂商；名单空则空目录。
+func filterPricingByPublicVendors(pricing []model.Pricing, allowed map[int]bool) []model.Pricing {
+	if len(pricing) == 0 {
+		return pricing
+	}
+	if len(allowed) == 0 {
+		return []model.Pricing{}
+	}
+	filtered := make([]model.Pricing, 0, len(pricing))
+	for _, item := range pricing {
+		if allowed[item.VendorID] {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
+}
+
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	// 未登录（无有效会话用户）时套无密钥专用厂商白名单。
+	if c.GetInt("id") == 0 && operation_setting.IsPublicModelCatalogEnabled() {
+		pricing = filterPricingByPublicVendors(pricing, operation_setting.GetPublicModelCatalogVendorIDSet())
+	}
 	// Order against real names (manual pins + usage totals), then mask the
 	// returned names so they match the masked pricing rows.
 	order := service.BuildModelSquareOrder(pricing)

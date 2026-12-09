@@ -128,6 +128,34 @@ func TestApplyModelMaskToModelSquareOrder(t *testing.T) {
 	assert.Equal(t, []string{"gpt-4o"}, passthrough.Recommended)
 }
 
+func TestCustomAliasRoundTripAndSwappedRules(t *testing.T) {
+	withModelMaskEnabled(t, true, []operation_setting.ModelMaskRule{
+		{Keyword: "gpt-5-mini", Replace: "kkkkt-5-mini", Scope: operation_setting.ModelMaskScopeModelID, Enabled: true},
+	})
+	assert.Equal(t, "kkkkt-5-mini", MaskModelID("gpt-5-mini"))
+	real, ok := UnmaskModelID("kkkkt-5-mini")
+	require.True(t, ok)
+	assert.Equal(t, "gpt-5-mini", real)
+	resolved, rejected := ResolveInboundModelID("kkkkt-5-mini")
+	assert.False(t, rejected)
+	assert.Equal(t, "gpt-5-mini", resolved)
+
+	// Reversed rows are normalized by EffectiveModelMaskRules.
+	withModelMaskEnabled(t, true, []operation_setting.ModelMaskRule{
+		{Keyword: "kkkkt-5-mini", Replace: "gpt-5-mini", Scope: operation_setting.ModelMaskScopeModelID, Enabled: true},
+	})
+	assert.Equal(t, "kkkkt-5-mini", MaskModelID("gpt-5-mini"))
+	real, ok = UnmaskModelID("kkkkt-5-mini")
+	require.True(t, ok)
+	assert.Equal(t, "gpt-5-mini", real)
+	pricing, _ := ApplyModelMaskToPricing(
+		[]model.Pricing{{ModelName: "gpt-5-mini", VendorID: 1}},
+		[]model.PricingVendor{{ID: 1, Name: "OpenAI"}},
+	)
+	require.Len(t, pricing, 1)
+	assert.Equal(t, "kkkkt-5-mini", pricing[0].ModelName)
+}
+
 func TestApplyModelMaskToPricing(t *testing.T) {
 	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
 

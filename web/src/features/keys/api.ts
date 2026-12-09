@@ -61,6 +61,14 @@ export async function getApiKey(id: number): Promise<ApiResponse<ApiKey>> {
   return res.data
 }
 
+// Models visible to this token (same filter as GET /v1/models)
+export async function getTokenModels(
+  id: number
+): Promise<ApiResponse<string[]>> {
+  const res = await api.get(`/api/token/${id}/models`)
+  return res.data
+}
+
 // Get the current user's global Auto order and the per-token selection limit.
 export async function getTokenAutoGroups(): Promise<
   ApiResponse<TokenAutoGroupsConfig>

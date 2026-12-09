@@ -74,7 +74,22 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
             data: { groups: ['vip', 'default'], max_count: 3 },
           },
         }
+      case '/api/vendors/':
+        return {
+          data: {
+            success: true,
+            data: { items: [], total: 0, page: 1, page_size: 1000 },
+          },
+        }
       default:
+        if (typeof url === 'string' && url.startsWith('/api/vendors')) {
+          return {
+            data: {
+              success: true,
+              data: { items: [], total: 0, page: 1, page_size: 1000 },
+            },
+          }
+        }
         throw new Error(`Unexpected GET ${url}`)
     }
   }
@@ -118,6 +133,14 @@ async function renderCreateDrawer(): Promise<void> {
     {
       success: true,
       data: { groups: ['vip', 'default'], max_count: 3 },
+    },
+    { updatedAt: freshAt }
+  )
+  queryClient.setQueryData(
+    ['vendors-for-api-key'],
+    {
+      success: true,
+      data: { items: [], total: 0, page: 1, page_size: 1000 },
     },
     { updatedAt: freshAt }
   )
@@ -302,6 +325,8 @@ describe('API key expiry across editing sessions', () => {
         cross_group_retry: false,
         model_limits_enabled: false,
         model_limits: '',
+        vendor_limits_enabled: false,
+        vendor_limits: '',
         allow_ips: '',
         allow_user_quota_query: true,
       }

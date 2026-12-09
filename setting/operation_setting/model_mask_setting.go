@@ -79,12 +79,17 @@ func GetModelMaskSetting() *ModelMaskSetting {
 }
 
 // EffectiveModelMaskRules returns saved rules, or code defaults when never saved.
+// model_id rows with Keyword/Replace swapped (alias in Keyword, real id in Replace)
+// are auto-corrected so outbound masking and inbound unmask stay consistent.
 func EffectiveModelMaskRules() []ModelMaskRule {
 	s := GetModelMaskSetting()
+	var rules []ModelMaskRule
 	if s.RulesSaved && len(s.Rules) > 0 {
-		return cloneModelMaskRules(s.Rules)
+		rules = cloneModelMaskRules(s.Rules)
+	} else {
+		rules = DefaultModelMaskRules()
 	}
-	return DefaultModelMaskRules()
+	return NormalizeModelMaskRuleDirection(rules)
 }
 
 func cloneModelMaskRules(rules []ModelMaskRule) []ModelMaskRule {
@@ -97,12 +102,60 @@ func IsModelMaskEnabled() bool {
 	return GetModelMaskSetting().Enabled
 }
 
+// looksLikeUpstreamModelID reports whether s resembles a channel/ability model
+// id rather than a short client-facing alias (m-01, kkkkt-5-mini, …).
+func looksLikeUpstreamModelID(s string) bool {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	if lower == "" {
+		return false
+	}
+	for _, prefix := range []string{
+		"gpt-", "chatgpt-", "claude-", "gemini-", "grok-", "deepseek-",
+		"qwen-", "mistral-", "mixtral-", "command-", "llama-", "doubao-",
+		"ernie-", "spark-", "yi-", "glm-", "hunyuan-", "minimax-",
+		"baichuan-", "skylark-",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	for _, family := range []string{"o1", "o3", "o4", "moonshot", "abab", "sensechat"} {
+		if lower == family || strings.HasPrefix(lower, family+"-") || strings.HasPrefix(lower, family+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeModelMaskRuleDirection fixes model_id rows where Keyword/Replace were
+// entered backwards (client alias in Keyword, real model id in Replace). That
+// misconfiguration leaves /api/pricing unmasked and /v1/chat/completions unable
+// to resolve the alias.
+func NormalizeModelMaskRuleDirection(rules []ModelMaskRule) []ModelMaskRule {
+	out := cloneModelMaskRules(rules)
+	for i := range out {
+		rule := &out[i]
+		if rule.Scope != ModelMaskScopeModelID {
+			continue
+		}
+		keyword := strings.TrimSpace(rule.Keyword)
+		replace := strings.TrimSpace(rule.Replace)
+		if keyword == "" || replace == "" {
+			continue
+		}
+		if looksLikeUpstreamModelID(replace) && !looksLikeUpstreamModelID(keyword) {
+			rule.Keyword, rule.Replace = replace, keyword
+		}
+	}
+	return out
+}
+
 func ValidateModelMaskRulesJSON(value string) error {
 	var rules []ModelMaskRule
 	if err := common.UnmarshalJsonStr(value, &rules); err != nil {
 		return fmt.Errorf("invalid model mask rules json")
 	}
-	return ValidateModelMaskRules(rules)
+	return ValidateModelMaskRules(NormalizeModelMaskRuleDirection(rules))
 }
 
 // ValidateModelMaskOption validates nested model_mask_setting.* option updates.

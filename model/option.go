@@ -248,12 +248,15 @@ func validateOptionValue(key string, value string) error {
 	if err := operation_setting.ValidateEpaySignOption(key, value); err != nil {
 		return err
 	}
-		if err := operation_setting.ValidateModelSquareOption(key, value); err != nil {
-			return err
-		}
-		if err := operation_setting.ValidateModelMaskOption(key, value); err != nil {
-			return err
-		}
+	if err := operation_setting.ValidateModelSquareOption(key, value); err != nil {
+		return err
+	}
+	if err := operation_setting.ValidateModelMaskOption(key, value); err != nil {
+		return err
+	}
+	if err := operation_setting.ValidatePublicModelCatalogOption(key, value); err != nil {
+		return err
+	}
 	if key == "EmailProvider" || key == "ResendApiKey" || key == "ResendFrom" {
 		if key == "EmailProvider" && value != "smtp" && value != "resend" {
 			return common.NewMessage("Email sending method must be SMTP or Resend")
@@ -768,20 +771,32 @@ func handleConfigUpdate(key, value string) bool {
 	}
 	config.UpdateConfigFromMap(cfg, configMap)
 
-		// 特定配置的后处理
-		if configName == "performance_setting" {
-			performance_setting.UpdateAndSync()
-		} else if configName == "billing_setting" {
-			InvalidatePricingCache()
-			ratio_setting.InvalidateExposedDataCache()
-		} else if configName == "model_mask_setting" && configKey == "rules_saved" && value == "false" {
-			setting := operation_setting.GetModelMaskSetting()
-			setting.Rules = operation_setting.DefaultModelMaskRules()
-			setting.RulesSaved = false
+	// 特定配置的后处理
+	if configName == "performance_setting" {
+		performance_setting.UpdateAndSync()
+	} else if configName == "billing_setting" {
+		InvalidatePricingCache()
+		ratio_setting.InvalidateExposedDataCache()
+	} else if configName == "model_mask_setting" {
+		setting := operation_setting.GetModelMaskSetting()
+		switch configKey {
+		case "rules_saved":
+			if value == "false" {
+				setting.Rules = operation_setting.DefaultModelMaskRules()
+				setting.RulesSaved = false
+				if encoded, err := common.Marshal(setting.Rules); err == nil {
+					common.OptionMap["model_mask_setting.rules"] = string(encoded)
+				}
+			}
+		case "rules":
+			// Persist auto-corrected Keyword/Replace direction so admin UI
+			// and EffectiveModelMaskRules stay aligned after save.
+			setting.Rules = operation_setting.NormalizeModelMaskRuleDirection(setting.Rules)
 			if encoded, err := common.Marshal(setting.Rules); err == nil {
 				common.OptionMap["model_mask_setting.rules"] = string(encoded)
 			}
 		}
-
-		return true // 已处理
 	}
+
+	return true // 已处理
+}

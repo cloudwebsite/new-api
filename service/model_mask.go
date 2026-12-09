@@ -192,7 +192,9 @@ func UnmaskModelID(name string) (string, bool) {
 		return name, false
 	}
 	rules := enabledModelMaskRules(operation_setting.ModelMaskScopeModelID)
-	// Reverse mapping: prefer longer replacements first.
+	// Exact full-id aliases first (custom ids like kkkkt-5-mini), then longer
+	// substring replacements so partial suffixes stay stable.
+	exact := make(map[string]string, len(rules))
 	type pair struct {
 		from string
 		to   string
@@ -203,7 +205,11 @@ func UnmaskModelID(name string) (string, bool) {
 		if replace == "" {
 			continue
 		}
+		exact[strings.ToLower(replace)] = rule.Keyword
 		pairs = append(pairs, pair{from: replace, to: rule.Keyword})
+	}
+	if real, ok := exact[strings.ToLower(name)]; ok {
+		return real, true
 	}
 	sort.SliceStable(pairs, func(i, j int) bool {
 		if len(pairs[i].from) != len(pairs[j].from) {
@@ -300,9 +306,10 @@ func replaceModelIDBoundaryOnce(name, from, to string) (string, bool) {
 	if lowerName == lowerFrom {
 		return to, true
 	}
+	fromLen := len(lowerFrom)
 	idx := strings.Index(lowerName, lowerFrom)
 	for idx >= 0 {
-		end := idx + len(from)
+		end := idx + fromLen
 		if modelIDBoundaryOK(name, idx, end) {
 			return name[:idx] + to + name[end:], true
 		}
@@ -323,17 +330,21 @@ func modelIDContainsKeywordBoundary(name, keyword string) bool {
 func modelIDBoundaryOK(name string, start, end int) bool {
 	if start > 0 {
 		prev := rune(name[start-1])
-		if prev != '-' && prev != '/' {
+		if !isModelIDBoundaryRune(prev) {
 			return false
 		}
 	}
 	if end < len(name) {
 		next := rune(name[end])
-		if next != '-' && next != '/' {
+		if !isModelIDBoundaryRune(next) {
 			return false
 		}
 	}
 	return true
+}
+
+func isModelIDBoundaryRune(r rune) bool {
+	return r == '-' || r == '/' || r == '_' || r == '.' || r == ' '
 }
 
 func applySubstringRulesOnce(text string, rules []modelMaskCompiledRule) string {

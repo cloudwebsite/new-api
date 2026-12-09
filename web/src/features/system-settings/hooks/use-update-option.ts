@@ -73,7 +73,10 @@ export function useUpdateOption() {
         }
 
         // Model square / pricing reads masked names from /api/pricing.
-        if (variables.key.startsWith('model_mask_setting.')) {
+        if (
+          variables.key.startsWith('model_mask_setting.') ||
+          variables.key.startsWith('public_model_catalog.')
+        ) {
           queryClient.invalidateQueries({ queryKey: ['pricing'] })
         }
 

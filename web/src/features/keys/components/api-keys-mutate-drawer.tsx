@@ -73,11 +73,14 @@ import {
 } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
+import { getVendors } from '@/features/models/api'
+
 import {
   createApiKey,
   updateApiKey,
   getApiKey,
   getTokenAutoGroups,
+  getTokenModels,
 } from '../api'
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
@@ -113,6 +116,7 @@ export function ApiKeysMutateDrawer({
   const { status, loading: statusLoading } = useStatus()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [modelSource, setModelSource] = useState<'user' | 'token'>('user')
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
   )
@@ -124,6 +128,21 @@ export function ApiKeysMutateDrawer({
     queryFn: async () => requireServerSuccess(await getUserModels()),
     enabled: open,
     staleTime: 0,
+  })
+
+  const { data: tokenModelsData } = useQuery({
+    queryKey: ['token-models', currentRowId],
+    queryFn: async () =>
+      requireServerSuccess(await getTokenModels(currentRowId ?? 0)),
+    enabled: open && isUpdate && currentRowId !== undefined && modelSource === 'token',
+    staleTime: 0,
+  })
+
+  const { data: vendorsData } = useQuery({
+    queryKey: ['vendors-for-api-key'],
+    queryFn: async () => requireServerSuccess(await getVendors({ page_size: 1000 })),
+    enabled: open,
+    staleTime: 60_000,
   })
 
   // Fetch groups
@@ -161,7 +180,18 @@ export function ApiKeysMutateDrawer({
     staleTime: 0,
   })
 
-  const models = modelsData?.data || []
+  const models =
+    modelSource === 'token' && isUpdate
+      ? tokenModelsData?.data || []
+      : modelsData?.data || []
+  const vendorOptions = useMemo(
+    () =>
+      (vendorsData?.data?.items || []).map((vendor) => ({
+        label: vendor.name,
+        value: String(vendor.id),
+      })),
+    [vendorsData]
+  )
   const groups = useMemo<ApiKeyGroupOption[]>(
     () =>
       Object.entries(groupsData?.data || {}).map(([key, info]) => ({
@@ -212,6 +242,7 @@ export function ApiKeysMutateDrawer({
         getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
       )
       setInitializedTarget(null)
+      setModelSource('user')
       return
     }
     if (
@@ -695,10 +726,66 @@ export function ApiKeysMutateDrawer({
                   <div className='flex flex-col gap-4 pt-2'>
                     <FormField
                       control={form.control}
+                      name='vendor_limits'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('Vendor Limits')}</FormLabel>
+                          <FormControl>
+                            <MultiSelect
+                              options={vendorOptions}
+                              selected={field.value}
+                              onChange={field.onChange}
+                              placeholder={t(
+                                'Select vendors (empty for allow all)'
+                              )}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            {t(
+                              'Whitelist vendors for this key. Combined with model limits as an intersection. Applies to /v1/models, /v1beta/models, and API calls.'
+                            )}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
                       name='model_limits'
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>{t('Model Limits')}</FormLabel>
+                          <div className='flex flex-wrap items-center justify-between gap-2'>
+                            <FormLabel>{t('Model Limits')}</FormLabel>
+                            {isUpdate ? (
+                              <div className='flex gap-1'>
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  variant={
+                                    modelSource === 'user'
+                                      ? 'secondary'
+                                      : 'ghost'
+                                  }
+                                  onClick={() => setModelSource('user')}
+                                >
+                                  {t('User models')}
+                                </Button>
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  variant={
+                                    modelSource === 'token'
+                                      ? 'secondary'
+                                      : 'ghost'
+                                  }
+                                  onClick={() => setModelSource('token')}
+                                >
+                                  {t('This key catalog')}
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
                           <FormControl>
                             <MultiSelect
                               options={models.map((m) => ({

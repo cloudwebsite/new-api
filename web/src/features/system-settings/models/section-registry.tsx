@@ -24,6 +24,7 @@ import { GeminiSettingsCard } from './gemini-settings-card'
 import { GlobalSettingsCard } from './global-settings-card'
 import { GrokSettingsCard } from './grok-settings-card'
 import { ModelMaskSettingsSection } from './model-mask-settings-section'
+import { PublicModelCatalogSection } from './public-model-catalog-section'
 
 function formatJsonForEditor(value: string, fallback: string) {
   const raw = (value ?? '').toString().trim()
@@ -136,7 +137,7 @@ const MODELS_SECTIONS = [
   },
   {
     id: 'model-masking',
-    titleKey: 'Model Keyword Masking',
+    titleKey: 'Model Keyword Replacement',
     build: (settings: ModelSettings) => (
       <ModelMaskSettingsSection
         defaultValues={{
@@ -146,6 +147,20 @@ const MODELS_SECTIONS = [
             settings['model_mask_setting.rules_saved'] ?? false,
           'model_mask_setting.rules':
             settings['model_mask_setting.rules'] ?? '[]',
+        }}
+      />
+    ),
+  },
+  {
+    id: 'guest-catalog',
+    titleKey: 'Guest Model Catalog',
+    build: (settings: ModelSettings) => (
+      <PublicModelCatalogSection
+        defaultValues={{
+          'public_model_catalog.enabled':
+            settings['public_model_catalog.enabled'] ?? false,
+          'public_model_catalog.vendor_ids':
+            settings['public_model_catalog.vendor_ids'] ?? '[]',
         }}
       />
     ),

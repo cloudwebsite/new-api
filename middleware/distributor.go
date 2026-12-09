@@ -88,6 +88,18 @@ func Distribute() func(c *gin.Context) {
 					return
 				}
 			}
+			if common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled) {
+				s, ok := common.GetContextKey(c, constant.ContextKeyTokenVendorLimit)
+				if !ok {
+					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenNoModelAccess))
+					return
+				}
+				tokenVendorLimit, _ := s.(map[int]bool)
+				if !TokenVendorLimitAllows(tokenVendorLimit, modelRequest.Model) {
+					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenVendorForbidden, map[string]any{"Model": modelRequest.Model}))
+					return
+				}
+			}
 
 			if shouldSelectChannel {
 				if modelRequest.Model == "" {
@@ -650,12 +662,29 @@ func tokenModelLimitEntryAllows(limit map[string]bool, model string) bool {
 	return limit[ratio_setting.RoutingMatchModelName(model)]
 }
 
+// TokenVendorLimitAllows 按元数据厂商白名单放行；未挂厂商的模型一律拒绝。
+func TokenVendorLimitAllows(limit map[int]bool, modelName string) bool {
+	if len(limit) == 0 {
+		return false
+	}
+	realName := modelName
+	if unmasked, ok := service.UnmaskModelID(modelName); ok {
+		realName = unmasked
+	}
+	vendorID := model.GetModelVendorID(realName)
+	if vendorID == 0 {
+		vendorID = model.GetModelVendorID(ratio_setting.RoutingMatchModelName(realName))
+	}
+	return vendorID > 0 && limit[vendorID]
+}
+
 // 修复 #4834: GET /v1/video/generations/:task_id && /v1/video/:task_id 此前不解析 model，
 // 当 token 启用「可用模型限制」时，下游 modelLimitEnable 校验会因
 // modelRequest.Model 为空而误报 "This token has no access to model"。
 // 从已存储的任务记录中回填 OriginModelName 即可让校验走在正确的模型上。
 func getTaskOriginModelName(c *gin.Context) string {
-	if !common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled) {
+	if !common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled) &&
+		!common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled) {
 		return ""
 	}
 
