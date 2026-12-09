@@ -7,8 +7,32 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidateModelMaskRulesDefaultTable(t *testing.T) {
+func TestValidateModelMaskRulesEmptyDefaultTable(t *testing.T) {
+	require.Empty(t, DefaultModelMaskRules())
 	require.NoError(t, ValidateModelMaskRules(DefaultModelMaskRules()))
+}
+
+func TestEffectiveModelMaskRulesIgnoresUnsaved(t *testing.T) {
+	setting := GetModelMaskSetting()
+	prevEnabled := setting.Enabled
+	prevSaved := setting.RulesSaved
+	prevRules := append([]ModelMaskRule(nil), setting.Rules...)
+	t.Cleanup(func() {
+		setting.Enabled = prevEnabled
+		setting.RulesSaved = prevSaved
+		setting.Rules = prevRules
+	})
+
+	setting.RulesSaved = false
+	setting.Rules = []ModelMaskRule{
+		{Keyword: "gpt-4o", Replace: "m-01", Scope: ModelMaskScopeModelID, Enabled: true},
+	}
+	assert.Empty(t, EffectiveModelMaskRules())
+
+	setting.RulesSaved = true
+	rules := EffectiveModelMaskRules()
+	require.Len(t, rules, 1)
+	assert.Equal(t, "gpt-4o", rules[0].Keyword)
 }
 
 func TestValidateModelMaskRulesRejectsDuplicateAndSelfReplace(t *testing.T) {

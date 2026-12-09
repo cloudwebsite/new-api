@@ -692,7 +692,11 @@ func withModelMaskEnabled(t *testing.T, enabled bool, rules []operation_setting.
 
 func TestClientFacingModelListsApplyMask(t *testing.T) {
 	withSelfUseModeEnabled(t)
-	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, true, []operation_setting.ModelMaskRule{
+		{Keyword: "gpt-4o-mini", Replace: "m-02", Scope: operation_setting.ModelMaskScopeModelID, Enabled: true},
+		{Keyword: "openai", Replace: "Studio", Scope: operation_setting.ModelMaskScopeVendorText, Enabled: true},
+		{Keyword: "openai", Replace: "", Scope: operation_setting.ModelMaskScopeIcon, Enabled: true},
+	})
 
 	originalGroups := setting.UserUsableGroups2JSONString()
 	originalRatios := ratio_setting.GroupRatio2JSONString()
@@ -800,14 +804,17 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	withSelfUseModeEnabled(t)
 	originalGroups := setting.UserUsableGroups2JSONString()
 	originalRatios := ratio_setting.GroupRatio2JSONString()
+	originalAuto := setting.AutoGroups2JsonString()
 	catalogPrev := *operation_setting.GetPublicModelCatalogSetting()
 	t.Cleanup(func() {
 		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalRatios))
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(originalAuto))
 		*operation_setting.GetPublicModelCatalogSetting() = catalogPrev
 	})
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"ga":"A","gb":"B"}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"ga":1,"gb":1}`))
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["ga","gb"]`))
 
 	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.Create(&[]model.Model{
@@ -825,9 +832,24 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	catalog.Enabled = true
 	catalog.GroupNames = []string{"ga"}
 
-	guest := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
+	guestRecorder := httptest.NewRecorder()
+	guestCtx, _ := gin.CreateTestContext(guestRecorder)
+	guestCtx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	GetPricing(guestCtx)
+	require.Equal(t, http.StatusOK, guestRecorder.Code)
+	var guestPayload struct {
+		Success     bool              `json:"success"`
+		Data        []model.Pricing   `json:"data"`
+		UsableGroup map[string]string `json:"usable_group"`
+		AutoGroups  []string          `json:"auto_groups"`
+	}
+	require.NoError(t, common.Unmarshal(guestRecorder.Body.Bytes(), &guestPayload))
+	require.True(t, guestPayload.Success)
+	guest := pricingByModelName(guestPayload.Data)
 	require.Contains(t, guest, "zz-pricing-a")
 	assert.NotContains(t, guest, "zz-pricing-b")
+	assert.Equal(t, map[string]string{"ga": "A"}, guestPayload.UsableGroup)
+	assert.Equal(t, []string{"ga"}, guestPayload.AutoGroups)
 
 	memberRecorder := httptest.NewRecorder()
 	memberCtx, _ := gin.CreateTestContext(memberRecorder)
@@ -865,8 +887,10 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	GetPricing(tokenCtx)
 	require.Equal(t, http.StatusOK, tokenRecorder.Code)
 	var tokenPayload struct {
-		Success bool            `json:"success"`
-		Data    []model.Pricing `json:"data"`
+		Success     bool              `json:"success"`
+		Data        []model.Pricing   `json:"data"`
+		UsableGroup map[string]string `json:"usable_group"`
+		AutoGroups  []string          `json:"auto_groups"`
 	}
 	require.NoError(t, common.Unmarshal(tokenRecorder.Body.Bytes(), &tokenPayload))
 	require.True(t, tokenPayload.Success)
@@ -874,6 +898,8 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	assert.NotContains(t, tokenPricing, "zz-pricing-a")
 	require.Contains(t, tokenPricing, "zz-pricing-b")
 	require.Len(t, tokenPricing, 1)
+	assert.Equal(t, map[string]string{"gb": "B"}, tokenPayload.UsableGroup)
+	assert.Equal(t, []string{"gb"}, tokenPayload.AutoGroups)
 }
 
 func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {

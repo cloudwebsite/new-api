@@ -131,21 +131,27 @@ export function ModelMaskSettingsSection({
     defaultValues['model_mask_setting.rules_saved']
   )
   const [rules, setRules] = useState(() =>
-    parseRules(defaultValues['model_mask_setting.rules'])
+    defaultValues['model_mask_setting.rules_saved']
+      ? parseRules(defaultValues['model_mask_setting.rules'])
+      : []
   )
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
-  const [restoreOpen, setRestoreOpen] = useState(false)
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
-  const [baseline, setBaseline] = useState(() => ({
-    enabled: defaultValues['model_mask_setting.enabled'],
-    rulesSaved: defaultValues['model_mask_setting.rules_saved'],
-    rulesJson: JSON.stringify(
-      normalizeRules(parseRules(defaultValues['model_mask_setting.rules']))
-    ),
-  }))
+  const [baseline, setBaseline] = useState(() => {
+    const nextRules = defaultValues['model_mask_setting.rules_saved']
+      ? parseRules(defaultValues['model_mask_setting.rules'])
+      : []
+    return {
+      enabled: defaultValues['model_mask_setting.enabled'],
+      rulesSaved: defaultValues['model_mask_setting.rules_saved'],
+      rulesJson: JSON.stringify(normalizeRules(nextRules)),
+    }
+  })
 
   useEffect(() => {
-    const nextRules = parseRules(defaultValues['model_mask_setting.rules'])
+    const nextRules = defaultValues['model_mask_setting.rules_saved']
+      ? parseRules(defaultValues['model_mask_setting.rules'])
+      : []
     setEnabled(defaultValues['model_mask_setting.enabled'])
     setRulesSaved(defaultValues['model_mask_setting.rules_saved'])
     setRules(nextRules)
@@ -227,7 +233,7 @@ export function ModelMaskSettingsSection({
   }
 
   const onSave = async () => {
-    // Keyword = real channel/ability id; Replace = client-facing alias.
+    // Keyword = 渠道真实模型 ID；Replace = 客户端可见别名。
     // Auto-swap clearly reversed model_id rows before validate/persist.
     const directionFixed = normalizeRules(rules).map((row) => {
       if (row.scope !== 'model_id') return row
@@ -283,8 +289,7 @@ export function ModelMaskSettingsSection({
         value: nextEnabled,
       })
     }
-    // Only persist rules when the table actually changed. Saving enable alone
-    // must not write rules=[] + rules_saved=true and replace server defaults.
+    // 仅表格有改动时才落库 rules；只改开关不要误写空表。
     if (rulesChanged) {
       await updateOption.mutateAsync({
         key: 'model_mask_setting.rules',
@@ -307,16 +312,6 @@ export function ModelMaskSettingsSection({
     })
   }
 
-  const onRestoreDefaults = async () => {
-    // rules_saved=false restores the built-in default rows on the server.
-    await updateOption.mutateAsync({
-      key: 'model_mask_setting.rules_saved',
-      value: false,
-    })
-    setSelected(new Set())
-    setRestoreOpen(false)
-  }
-
   return (
     <SettingsSection title={t('Model Keyword Replacement')}>
       <SettingsForm
@@ -327,10 +322,8 @@ export function ModelMaskSettingsSection({
       >
         <SettingsPageFormActions
           onSave={() => void onSave()}
-          onReset={() => setRestoreOpen(true)}
           isSaving={updateOption.isPending}
           isSaveDisabled={!isDirty}
-          resetLabel='Restore defaults'
           saveLabel='Save replacement rules'
         />
 
@@ -363,11 +356,9 @@ export function ModelMaskSettingsSection({
           </SettingsSwitchItem>
 
           <div className='flex flex-wrap items-center gap-2'>
-            {!rulesSaved ? (
-              <Badge variant='secondary'>{t('Using defaults (unsaved)')}</Badge>
-            ) : (
+            {rulesSaved ? (
               <Badge variant='outline'>{t('Custom rules saved')}</Badge>
-            )}
+            ) : null}
             <Button type='button' variant='outline' size='sm' onClick={addRule}>
               <Plus data-icon='inline-start' />
               {t('Add rule')}
@@ -570,19 +561,6 @@ export function ModelMaskSettingsSection({
           </div>
         </div>
       </SettingsForm>
-
-      <ConfirmDialog
-        open={restoreOpen}
-        onOpenChange={setRestoreOpen}
-        title={t('Restore default replacement rules?')}
-        desc={t(
-          'This discards custom keyword rows and returns to the built-in defaults. The enable switch is kept as-is.'
-        )}
-        confirmText={t('Restore defaults')}
-        destructive
-        isLoading={updateOption.isPending}
-        handleConfirm={() => void onRestoreDefaults()}
-      />
 
       <ConfirmDialog
         open={batchDeleteOpen}

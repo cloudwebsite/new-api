@@ -37,59 +37,31 @@ type ModelMaskSetting struct {
 var modelMaskSetting = ModelMaskSetting{
 	Enabled:    false,
 	RulesSaved: false,
-	Rules:      DefaultModelMaskRules(),
+	Rules:      nil,
 }
 
 func init() {
 	config.GlobalConfig.Register("model_mask_setting", &modelMaskSetting)
 }
 
+// DefaultModelMaskRules 返回空表：不再内置示例规则，需管理员自行配置。
 func DefaultModelMaskRules() []ModelMaskRule {
-	return []ModelMaskRule{
-		{Keyword: "gpt-4o-mini", Replace: "m-02", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "gpt-4.1-mini", Replace: "m-04", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "gpt-4.1", Replace: "m-03", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "gpt-4o", Replace: "m-01", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "o3-mini", Replace: "m-07", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "o1-mini", Replace: "m-05a", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "o1-preview", Replace: "m-05b", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "o1", Replace: "m-05", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "o3", Replace: "m-06", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "claude-3-5-sonnet", Replace: "m-08", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "claude-3-5-haiku", Replace: "m-09", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "claude-3-opus", Replace: "m-10", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "gemini-2.5-flash", Replace: "m-11", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "gemini-2.5-pro", Replace: "m-12", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "grok-3", Replace: "m-13", Scope: ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "openai", Replace: "Studio", Scope: ModelMaskScopeVendorText, Enabled: true},
-		{Keyword: "anthropic", Replace: "Studio", Scope: ModelMaskScopeVendorText, Enabled: true},
-		{Keyword: "google", Replace: "Studio", Scope: ModelMaskScopeVendorText, Enabled: true},
-		{Keyword: "xai", Replace: "Studio", Scope: ModelMaskScopeVendorText, Enabled: true},
-		{Keyword: "azure", Replace: "Studio", Scope: ModelMaskScopeVendorText, Enabled: true},
-		{Keyword: "mistral", Replace: "Studio", Scope: ModelMaskScopeVendorText, Enabled: true},
-		{Keyword: "openai", Replace: "", Scope: ModelMaskScopeIcon, Enabled: true},
-		{Keyword: "claude.color", Replace: "", Scope: ModelMaskScopeIcon, Enabled: true},
-		{Keyword: "gemini.color", Replace: "", Scope: ModelMaskScopeIcon, Enabled: true},
-		{Keyword: "xai", Replace: "", Scope: ModelMaskScopeIcon, Enabled: true},
-	}
+	return []ModelMaskRule{}
 }
 
 func GetModelMaskSetting() *ModelMaskSetting {
 	return &modelMaskSetting
 }
 
-// EffectiveModelMaskRules returns saved rules, or code defaults when never saved.
-// model_id rows with Keyword/Replace swapped (alias in Keyword, real id in Replace)
-// are auto-corrected so outbound masking and inbound unmask stay consistent.
+// EffectiveModelMaskRules 返回已保存规则；未保存或空表则不替换。
+// model_id 行若 Keyword/Replace 填反（别名在 Keyword、真名在 Replace）会自动纠正，
+// 保证出站伪装与入站还原一致。
 func EffectiveModelMaskRules() []ModelMaskRule {
 	s := GetModelMaskSetting()
-	var rules []ModelMaskRule
-	if s.RulesSaved && len(s.Rules) > 0 {
-		rules = cloneModelMaskRules(s.Rules)
-	} else {
-		rules = DefaultModelMaskRules()
+	if !s.RulesSaved || len(s.Rules) == 0 {
+		return NormalizeModelMaskRuleDirection(nil)
 	}
-	return NormalizeModelMaskRuleDirection(rules)
+	return NormalizeModelMaskRuleDirection(cloneModelMaskRules(s.Rules))
 }
 
 func cloneModelMaskRules(rules []ModelMaskRule) []ModelMaskRule {

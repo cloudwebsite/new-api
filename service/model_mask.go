@@ -73,24 +73,32 @@ func ApplyModelMaskToPricing(pricing []model.Pricing, vendors []model.PricingVen
 		}
 		maskedPricing[i] = item
 	}
-	maskedVendors := make([]model.PricingVendor, 0, len(vendors))
-	for _, vendor := range vendors {
-		if vendor.ID == -1012 {
-			continue
+		maskedVendors := make([]model.PricingVendor, 0, len(vendors))
+		keptVendorIDs := make(map[int]struct{}, len(vendors))
+		for _, vendor := range vendors {
+			if vendor.ID == -1012 {
+				continue
+			}
+			if _, ok := usedVendorIDs[vendor.ID]; !ok {
+				continue
+			}
+			vendor.Name = MaskVendorText(vendor.Name)
+			vendor.Description = MaskVendorText(MaskModelKeywordsInText(vendor.Description))
+			vendor.Icon = MaskIconKey(vendor.Icon)
+			// 文案被替换成空时仍保留厂商条目，避免 pricing.vendor_id 对不上 vendors。
+			maskedVendors = append(maskedVendors, vendor)
+			keptVendorIDs[vendor.ID] = struct{}{}
 		}
-		if _, ok := usedVendorIDs[vendor.ID]; !ok {
-			continue
+		for i := range maskedPricing {
+			if maskedPricing[i].VendorID == 0 {
+				continue
+			}
+			if _, ok := keptVendorIDs[maskedPricing[i].VendorID]; !ok {
+				maskedPricing[i].VendorID = 0
+			}
 		}
-		vendor.Name = MaskVendorText(vendor.Name)
-		vendor.Description = MaskVendorText(MaskModelKeywordsInText(vendor.Description))
-		vendor.Icon = MaskIconKey(vendor.Icon)
-		if strings.TrimSpace(vendor.Name) == "" {
-			continue
-		}
-		maskedVendors = append(maskedVendors, vendor)
+		return maskedPricing, maskedVendors
 	}
-	return maskedPricing, maskedVendors
-}
 
 // ApplyModelMaskToModelSquareOrder rewrites order lists built from real names so
 // they match the masked model_name values returned with pricing.

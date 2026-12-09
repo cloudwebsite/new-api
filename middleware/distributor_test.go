@@ -336,7 +336,9 @@ func TestDistributeAcceptsMaskedModelID(t *testing.T) {
 	prevEnabled, prevSaved, prevRules := mask.Enabled, mask.RulesSaved, append([]operation_setting.ModelMaskRule(nil), mask.Rules...)
 	mask.Enabled = true
 	mask.RulesSaved = true
-	mask.Rules = operation_setting.DefaultModelMaskRules()
+	mask.Rules = []operation_setting.ModelMaskRule{
+		{Keyword: "gpt-4o-mini", Replace: "m-02", Scope: operation_setting.ModelMaskScopeModelID, Enabled: true},
+	}
 	t.Cleanup(func() {
 		mask.Enabled = prevEnabled
 		mask.RulesSaved = prevSaved
@@ -385,7 +387,9 @@ func TestTokenModelLimitAllowsMaskedSpelling(t *testing.T) {
 	prevEnabled, prevSaved, prevRules := mask.Enabled, mask.RulesSaved, append([]operation_setting.ModelMaskRule(nil), mask.Rules...)
 	mask.Enabled = true
 	mask.RulesSaved = true
-	mask.Rules = operation_setting.DefaultModelMaskRules()
+	mask.Rules = []operation_setting.ModelMaskRule{
+		{Keyword: "gpt-4o-mini", Replace: "m-02", Scope: operation_setting.ModelMaskScopeModelID, Enabled: true},
+	}
 	t.Cleanup(func() {
 		mask.Enabled = prevEnabled
 		mask.RulesSaved = prevSaved

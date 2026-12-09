@@ -26,7 +26,7 @@ func withModelMaskEnabled(t *testing.T, enabled bool, rules []operation_setting.
 }
 
 func TestMaskModelIDLongestFirstAndBoundary(t *testing.T) {
-	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, true, sampleModelMaskRules())
 
 	assert.Equal(t, "m-02", MaskModelID("gpt-4o-mini"))
 	assert.Equal(t, "m-01", MaskModelID("gpt-4o"))
@@ -39,7 +39,7 @@ func TestMaskModelIDLongestFirstAndBoundary(t *testing.T) {
 }
 
 func TestUnmaskModelIDRoundTrip(t *testing.T) {
-	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, true, sampleModelMaskRules())
 
 	real, ok := UnmaskModelID("m-01")
 	require.True(t, ok)
@@ -69,7 +69,7 @@ func TestUnmaskModelIDRoundTrip(t *testing.T) {
 }
 
 func TestIsMaskedKeywordModel(t *testing.T) {
-	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, true, sampleModelMaskRules())
 
 	assert.True(t, IsMaskedKeywordModel("gpt-4o"))
 	assert.True(t, IsMaskedKeywordModel("GPT-4o"))
@@ -79,7 +79,7 @@ func TestIsMaskedKeywordModel(t *testing.T) {
 }
 
 func TestMaskVendorTextAndIcon(t *testing.T) {
-	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, true, sampleModelMaskRules())
 
 	assert.Equal(t, "Studio", MaskVendorText("OpenAI"))
 	assert.Equal(t, "Built by Studio", MaskVendorText("Built by OpenAI"))
@@ -89,7 +89,7 @@ func TestMaskVendorTextAndIcon(t *testing.T) {
 }
 
 func TestMaskDisabledPassthrough(t *testing.T) {
-	withModelMaskEnabled(t, false, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, false, sampleModelMaskRules())
 
 	assert.Equal(t, "gpt-4o", MaskModelID("gpt-4o"))
 	assert.Equal(t, "OpenAI", MaskVendorText("OpenAI"))
@@ -100,7 +100,7 @@ func TestMaskDisabledPassthrough(t *testing.T) {
 }
 
 func TestRewriteResponseModelJSON(t *testing.T) {
-	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, true, sampleModelMaskRules())
 
 	out := RewriteResponseModelJSON([]byte(`{"id":"1","model":"gpt-4o-2024-08-06","choices":[]}`), "gpt-4o")
 	assert.JSONEq(t, `{"id":"1","model":"m-01","choices":[]}`, string(out))
@@ -110,7 +110,7 @@ func TestRewriteResponseModelJSON(t *testing.T) {
 }
 
 func TestApplyModelMaskToModelSquareOrder(t *testing.T) {
-	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, true, sampleModelMaskRules())
 
 	order := ApplyModelMaskToModelSquareOrder(ModelSquareOrder{
 		Recommended: []string{"gpt-4o", "qwen-max", "gpt-4o-mini"},
@@ -121,7 +121,7 @@ func TestApplyModelMaskToModelSquareOrder(t *testing.T) {
 	assert.Equal(t, []string{"m-01"}, order.Requests)
 	assert.Empty(t, order.Tokens)
 
-	withModelMaskEnabled(t, false, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, false, sampleModelMaskRules())
 	passthrough := ApplyModelMaskToModelSquareOrder(ModelSquareOrder{
 		Recommended: []string{"gpt-4o"},
 	})
@@ -157,7 +157,7 @@ func TestCustomAliasRoundTripAndSwappedRules(t *testing.T) {
 }
 
 func TestApplyModelMaskToPricing(t *testing.T) {
-	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+	withModelMaskEnabled(t, true, sampleModelMaskRules())
 
 	pricing, vendors := ApplyModelMaskToPricing(
 		[]model.Pricing{
@@ -188,4 +188,20 @@ func TestApplyModelMaskToPricing(t *testing.T) {
 	assert.Equal(t, "Studio", vendors[0].Name)
 	assert.Equal(t, "", vendors[0].Icon)
 	assert.Equal(t, "Qwen", vendors[1].Name)
+}
+
+func TestApplyModelMaskToPricingKeepsVendorWhenNameCleared(t *testing.T) {
+	withModelMaskEnabled(t, true, []operation_setting.ModelMaskRule{
+		{Keyword: "openai", Replace: "", Scope: operation_setting.ModelMaskScopeVendorText, Enabled: true},
+	})
+
+	pricing, vendors := ApplyModelMaskToPricing(
+		[]model.Pricing{{ModelName: "gpt-4o", VendorID: 1}},
+		[]model.PricingVendor{{ID: 1, Name: "OpenAI", Description: "OpenAI vendor"}},
+	)
+	require.Len(t, pricing, 1)
+	assert.Equal(t, 1, pricing[0].VendorID)
+	require.Len(t, vendors, 1)
+	assert.Equal(t, 1, vendors[0].ID)
+	assert.Equal(t, "", vendors[0].Name)
 }
