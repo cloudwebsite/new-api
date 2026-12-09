@@ -12,15 +12,17 @@ func TestValidatePublicModelCatalogOption(t *testing.T) {
 	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.enabled", "false"))
 	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.enabled", "yes"))
 
-	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[]"))
-	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[1,2]"))
-	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[-1012,1]"))
-	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[0]"))
-	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "not-json"))
+	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.group_names", "[]"))
+	require.NoError(t, ValidatePublicModelCatalogOption("public_model_catalog.group_names", `["default","vip"]`))
+	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.group_names", `[""]`))
+	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.group_names", `["auto"]`))
+	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.group_names", `["default","default"]`))
+	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.group_names", "not-json"))
+	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.vendor_ids", "[1]"))
 	assert.Error(t, ValidatePublicModelCatalogOption("public_model_catalog.unknown", "x"))
 }
 
-func TestPublicModelCatalogVendorIDSet(t *testing.T) {
+func TestPublicModelCatalogGroupNameSet(t *testing.T) {
 	prev := *GetPublicModelCatalogSetting()
 	t.Cleanup(func() {
 		*GetPublicModelCatalogSetting() = prev
@@ -28,12 +30,12 @@ func TestPublicModelCatalogVendorIDSet(t *testing.T) {
 
 	setting := GetPublicModelCatalogSetting()
 	setting.Enabled = true
-	setting.VendorIDs = []int{1, 0, 2, 2, -1012}
+	setting.GroupNames = []string{"default", " vip ", "auto", ""}
 	assert.True(t, IsPublicModelCatalogEnabled())
-	assert.Equal(t, map[int]bool{1: true, 2: true, -1012: true}, GetPublicModelCatalogVendorIDSet())
+	assert.Equal(t, map[string]bool{"default": true, "vip": true}, GetPublicModelCatalogGroupNameSet())
 
 	setting.Enabled = false
-	setting.VendorIDs = nil
+	setting.GroupNames = nil
 	assert.False(t, IsPublicModelCatalogEnabled())
-	assert.Empty(t, GetPublicModelCatalogVendorIDSet())
+	assert.Empty(t, GetPublicModelCatalogGroupNameSet())
 }

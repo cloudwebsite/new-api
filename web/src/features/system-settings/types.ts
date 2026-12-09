@@ -274,7 +274,7 @@ export type ModelSettings = {
   'model_mask_setting.rules_saved': boolean
   'model_mask_setting.rules': string
   'public_model_catalog.enabled': boolean
-  'public_model_catalog.vendor_ids': string
+  'public_model_catalog.group_names': string
 }
 
 export type BillingSettings = {

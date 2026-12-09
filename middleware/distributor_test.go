@@ -692,11 +692,13 @@ func TestSharedEndpointRebindsToBoundNewAPIExtension(t *testing.T) {
 	assert.Equal(t, "alpha", c.MustGet(jsplugin.ContextKeyPinnedEndpoint).(jsplugin.PinnedEndpoint).Plugin.Meta.Key)
 }
 
-func TestTokenVendorLimitAllowsRejectsEmptyOrUnmapped(t *testing.T) {
-	assert.False(t, TokenVendorLimitAllows(nil, "gpt-4o"))
-	assert.False(t, TokenVendorLimitAllows(map[int]bool{}, "gpt-4o"))
-	assert.False(t, TokenVendorLimitAllows(map[int]bool{1: true}, "definitely-missing-model-xyz"))
-	assert.False(t, TokenVendorLimitAllows(map[int]bool{0: true}, "definitely-missing-model-xyz"))
-	// 负 ID 是合法展示厂商键；无定价缓存时模型未映射仍应拒绝。
-	assert.False(t, TokenVendorLimitAllows(map[int]bool{-1012: true}, "definitely-missing-model-xyz"))
+func TestTokenGroupLimitAllowsRejectsEmptyWhitelist(t *testing.T) {
+	assert.False(t, TokenGroupLimitAllows(nil, "gpt-4o"))
+	assert.False(t, TokenGroupLimitAllows(map[string]bool{}, "gpt-4o"))
+	// auto / 空白名会被丢弃，展开后仍是空集合。
+	assert.False(t, TokenGroupLimitAllows(map[string]bool{"auto": true}, "gpt-4o"))
+	assert.False(t, TokenGroupLimitAllows(map[string]bool{"": true}, "gpt-4o"))
+	assert.False(t, TokenGroupLimitModelSetAllows(nil, "gpt-4o"))
+	assert.False(t, TokenGroupLimitModelSetAllows(map[string]bool{}, "gpt-4o"))
+	assert.True(t, TokenGroupLimitModelSetAllows(map[string]bool{"gpt-4o": true}, "gpt-4o"))
 }

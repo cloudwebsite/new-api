@@ -88,15 +88,15 @@ func Distribute() func(c *gin.Context) {
 					return
 				}
 			}
-			if common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled) {
-				s, ok := common.GetContextKey(c, constant.ContextKeyTokenVendorLimit)
+			if common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled) {
+				s, ok := common.GetContextKey(c, constant.ContextKeyTokenGroupLimit)
 				if !ok {
 					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenNoModelAccess))
 					return
 				}
-				tokenVendorLimit, _ := s.(map[int]bool)
-				if !TokenVendorLimitAllows(tokenVendorLimit, modelRequest.Model) {
-					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenVendorForbidden, map[string]any{"Model": modelRequest.Model}))
+				tokenGroupLimit, _ := s.(map[string]bool)
+				if !TokenGroupLimitAllows(tokenGroupLimit, modelRequest.Model) {
+					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenGroupForbidden, map[string]any{"Model": modelRequest.Model}))
 					return
 				}
 			}
@@ -662,21 +662,54 @@ func tokenModelLimitEntryAllows(limit map[string]bool, model string) bool {
 	return limit[ratio_setting.RoutingMatchModelName(model)]
 }
 
-// TokenVendorLimitAllows 按元数据厂商白名单放行；未挂厂商的模型一律拒绝。
-func TokenVendorLimitAllows(limit map[int]bool, modelName string) bool {
+// BuildTokenGroupLimitModelSet 把渠道分组白名单展开为启用模型集合（供列表批量过滤）。
+func BuildTokenGroupLimitModelSet(limit map[string]bool) map[string]bool {
 	if len(limit) == 0 {
+		return map[string]bool{}
+	}
+	groups := make([]string, 0, len(limit))
+	for group, ok := range limit {
+		if !ok {
+			continue
+		}
+		group = strings.TrimSpace(group)
+		if group == "" || group == "auto" {
+			continue
+		}
+		groups = append(groups, group)
+	}
+	if len(groups) == 0 {
+		return map[string]bool{}
+	}
+	allowed := service.GetGroupsEnabledModels(groups)
+	out := make(map[string]bool, len(allowed))
+	for _, name := range allowed {
+		out[name] = true
+	}
+	return out
+}
+
+// TokenGroupLimitModelSetAllows 用已展开的模型集合判断是否放行。
+func TokenGroupLimitModelSetAllows(allowedModels map[string]bool, modelName string) bool {
+	if len(allowedModels) == 0 {
 		return false
 	}
 	realName := modelName
 	if unmasked, ok := service.UnmaskModelID(modelName); ok {
 		realName = unmasked
 	}
-	vendorID := model.GetModelVendorID(realName)
-	if vendorID == 0 {
-		vendorID = model.GetModelVendorID(ratio_setting.RoutingMatchModelName(realName))
+	if allowedModels[realName] {
+		return true
 	}
-	// 负 ID 为定价默认展示厂商，与 /api/pricing 同源，白名单须一并认。
-	return vendorID != 0 && limit[vendorID]
+	if formatted := ratio_setting.FormatMatchingModelName(realName); allowedModels[formatted] {
+		return true
+	}
+	return allowedModels[ratio_setting.RoutingMatchModelName(realName)]
+}
+
+// TokenGroupLimitAllows 按渠道分组白名单放行：模型须在至少一个白名单分组的启用能力中。
+func TokenGroupLimitAllows(limit map[string]bool, modelName string) bool {
+	return TokenGroupLimitModelSetAllows(BuildTokenGroupLimitModelSet(limit), modelName)
 }
 
 // 修复 #4834: GET /v1/video/generations/:task_id && /v1/video/:task_id 此前不解析 model，
@@ -685,7 +718,7 @@ func TokenVendorLimitAllows(limit map[int]bool, modelName string) bool {
 // 从已存储的任务记录中回填 OriginModelName 即可让校验走在正确的模型上。
 func getTaskOriginModelName(c *gin.Context) string {
 	if !common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled) &&
-		!common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled) {
+		!common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled) {
 		return ""
 	}
 

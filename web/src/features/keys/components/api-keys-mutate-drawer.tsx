@@ -73,8 +73,6 @@ import {
 } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
-import { getPricing } from '@/features/pricing/api'
-
 import {
   createApiKey,
   updateApiKey,
@@ -95,6 +93,7 @@ import {
   ApiKeyGroupCombobox,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
+import { ApiKeysCreatedDialog } from './api-keys-created-dialog'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
 
@@ -120,6 +119,7 @@ export function ApiKeysMutateDrawer({
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
   )
+  const [createdKeys, setCreatedKeys] = useState<string[] | null>(null)
   const defaultUseAutoGroup = status?.default_use_auto_group === true
 
   // Fetch models
@@ -136,14 +136,6 @@ export function ApiKeysMutateDrawer({
       requireServerSuccess(await getTokenModels(currentRowId ?? 0)),
     enabled: open && isUpdate && currentRowId !== undefined && modelSource === 'token',
     staleTime: 0,
-  })
-
-  // 与定价页同源：含默认展示厂商（负 ID），且普通用户可读 /api/pricing。
-  const { data: pricingData } = useQuery({
-    queryKey: ['pricing-vendors-for-api-key'],
-    queryFn: async () => requireServerSuccess(await getPricing()),
-    enabled: open,
-    staleTime: 60_000,
   })
 
   // Fetch groups
@@ -185,20 +177,6 @@ export function ApiKeysMutateDrawer({
     modelSource === 'token' && isUpdate
       ? tokenModelsData?.data || []
       : modelsData?.data || []
-  const vendorOptions = useMemo(() => {
-    const used = new Set(
-      (pricingData?.data || [])
-        .map((model) => model.vendor_id)
-        .filter((id): id is number => typeof id === 'number' && id !== 0)
-    )
-    return (pricingData?.vendors || [])
-      .filter((vendor) => used.has(vendor.id))
-      .map((vendor) => ({
-        label: vendor.name,
-        value: String(vendor.id),
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label))
-  }, [pricingData])
   const groups = useMemo<ApiKeyGroupOption[]>(
     () =>
       Object.entries(groupsData?.data || {}).map(([key, info]) => ({
@@ -208,6 +186,17 @@ export function ApiKeysMutateDrawer({
         ratio: info.ratio,
       })),
     [groupsData, t]
+  )
+  const channelGroupLimitOptions = useMemo(
+    () =>
+      groups
+        .filter((group) => group.value !== 'auto')
+        .map((group) => ({
+          label: group.label,
+          value: group.value,
+          hint: group.desc,
+        })),
+    [groups]
   )
   const backendHasAuto = groups.some((g) => g.value === 'auto')
   const availableAutoGroupNames = useMemo(
@@ -345,7 +334,7 @@ export function ApiKeysMutateDrawer({
       } else {
         // Create mode - handle batch creation
         const count = data.tokenCount || 1
-        let successCount = 0
+        const keys: string[] = []
 
         for (let i = 0; i < count; i++) {
           const result = await createApiKey({
@@ -356,21 +345,25 @@ export function ApiKeysMutateDrawer({
                 : `${data.name || 'default'}-${Math.random().toString(36).slice(2, 8)}`,
           })
           if (result.success) {
-            successCount++
+            const rawKey = result.data?.key || ''
+            if (rawKey) {
+              keys.push(rawKey.startsWith('sk-') ? rawKey : `sk-${rawKey}`)
+            }
           } else {
             handleServerError(result, t(ERROR_MESSAGES.CREATE_FAILED))
             break
           }
         }
 
-        if (successCount > 0) {
+        if (keys.length > 0) {
           toast.success(
             t('Successfully created {{count}} API Key(s)', {
-              count: successCount,
+              count: keys.length,
             })
           )
           onOpenChange(false)
           triggerRefresh()
+          setCreatedKeys(keys)
         }
       }
     } catch (error) {
@@ -409,6 +402,7 @@ export function ApiKeysMutateDrawer({
   const unlimitedQuota = form.watch('unlimited_quota')
 
   return (
+    <>
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         className={sideDrawerContentClassName('max-w-none sm:!max-w-[620px]')}
@@ -733,23 +727,23 @@ export function ApiKeysMutateDrawer({
                   <div className='flex flex-col gap-4 pt-2'>
                     <FormField
                       control={form.control}
-                      name='vendor_limits'
+                      name='group_limits'
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>{t('Vendor Limits')}</FormLabel>
+                          <FormLabel>{t('Channel group limits')}</FormLabel>
                           <FormControl>
                             <MultiSelect
-                              options={vendorOptions}
+                              options={channelGroupLimitOptions}
                               selected={field.value}
                               onChange={field.onChange}
                               placeholder={t(
-                                'Select vendors (empty for allow all)'
+                                'Select channel groups (empty for allow all)'
                               )}
                             />
                           </FormControl>
                           <FormDescription>
                             {t(
-                              'Whitelist vendors for this key. Combined with model limits as an intersection. Applies to /v1/models, /v1beta/models, and API calls.'
+                              'Whitelist channel groups for this key. Combined with model limits as an intersection. Applies to /v1/models, /v1beta/models, and API calls.'
                             )}
                           </FormDescription>
                           <FormMessage />
@@ -889,5 +883,12 @@ export function ApiKeysMutateDrawer({
         </SheetFooter>
       </SheetContent>
     </Sheet>
+    {createdKeys ? (
+      <ApiKeysCreatedDialog
+        keys={createdKeys}
+        onClose={() => setCreatedKeys(null)}
+      />
+    ) : null}
+    </>
   )
 }

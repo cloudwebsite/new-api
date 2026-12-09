@@ -17,12 +17,12 @@ const (
 	ContextKeyTokenGroup              ContextKey = "token_group"
 	ContextKeyOriginTasks             ContextKey = "origin_tasks"
 	ContextKeyChannelConstraints      ContextKey = "channel_constraints"
-	ContextKeyTokenModelLimitEnabled  ContextKey = "token_model_limit_enabled"
-	ContextKeyTokenModelLimit         ContextKey = "token_model_limit"
-	ContextKeyTokenVendorLimitEnabled ContextKey = "token_vendor_limit_enabled"
-	ContextKeyTokenVendorLimit        ContextKey = "token_vendor_limit"
-	ContextKeyTokenCrossGroupRetry    ContextKey = "token_cross_group_retry"
-	ContextKeyTokenAutoGroups         ContextKey = "token_auto_groups"
+	ContextKeyTokenModelLimitEnabled ContextKey = "token_model_limit_enabled"
+	ContextKeyTokenModelLimit        ContextKey = "token_model_limit"
+	ContextKeyTokenGroupLimitEnabled ContextKey = "token_group_limit_enabled"
+	ContextKeyTokenGroupLimit        ContextKey = "token_group_limit"
+	ContextKeyTokenCrossGroupRetry   ContextKey = "token_cross_group_retry"
+	ContextKeyTokenAutoGroups        ContextKey = "token_auto_groups"
 
 	/* channel related keys */
 	ContextKeyChannelId                ContextKey = "channel_id"

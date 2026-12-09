@@ -806,28 +806,24 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalRatios))
 		*operation_setting.GetPublicModelCatalogSetting() = catalogPrev
 	})
-	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"ga":"A","gb":"B"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"ga":1,"gb":1}`))
 
 	db := setupModelListControllerTestDB(t)
-	require.NoError(t, db.Create(&[]model.Vendor{
-		{Id: 11, Name: "VendorA"},
-		{Id: 22, Name: "VendorB"},
-	}).Error)
 	require.NoError(t, db.Create(&[]model.Model{
-		{ModelName: "zz-pricing-a", VendorID: 11, Status: 1},
-		{ModelName: "zz-pricing-b", VendorID: 22, Status: 1},
+		{ModelName: "zz-pricing-a", Status: 1},
+		{ModelName: "zz-pricing-b", Status: 1},
 	}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "default", Model: "zz-pricing-a", ChannelId: 1, Enabled: true},
-		{Group: "default", Model: "zz-pricing-b", ChannelId: 1, Enabled: true},
+		{Group: "ga", Model: "zz-pricing-a", ChannelId: 1, Enabled: true},
+		{Group: "gb", Model: "zz-pricing-b", ChannelId: 1, Enabled: true},
 	}).Error)
 	model.InvalidatePricingCache()
 	t.Cleanup(model.InvalidatePricingCache)
 
 	catalog := operation_setting.GetPublicModelCatalogSetting()
 	catalog.Enabled = true
-	catalog.VendorIDs = []int{11}
+	catalog.GroupNames = []string{"ga"}
 
 	guest := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
 	require.Contains(t, guest, "zz-pricing-a")
@@ -837,7 +833,7 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	memberCtx, _ := gin.CreateTestContext(memberRecorder)
 	memberCtx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
 	memberCtx.Set("id", 42)
-	common.SetContextKey(memberCtx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(memberCtx, constant.ContextKeyUserGroup, "ga")
 	GetPricing(memberCtx)
 	require.Equal(t, http.StatusOK, memberRecorder.Code)
 	var memberPayload struct {
@@ -855,15 +851,16 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	tokenCtx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
 	tokenCtx.Set("token_id", 7)
 	tokenCtx.Set("id", 42)
-	common.SetContextKey(tokenCtx, constant.ContextKeyUserGroup, "default")
-	common.SetContextKey(tokenCtx, constant.ContextKeyTokenGroup, "default")
+	common.SetContextKey(tokenCtx, constant.ContextKeyUserGroup, "ga")
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenGroup, "auto")
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenAutoGroups, []string{"ga", "gb"})
 	common.SetContextKey(tokenCtx, constant.ContextKeyTokenModelLimitEnabled, true)
 	common.SetContextKey(tokenCtx, constant.ContextKeyTokenModelLimit, map[string]bool{
 		"zz-pricing-b": true,
 	})
-	common.SetContextKey(tokenCtx, constant.ContextKeyTokenVendorLimitEnabled, true)
-	common.SetContextKey(tokenCtx, constant.ContextKeyTokenVendorLimit, map[int]bool{
-		22: true,
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenGroupLimitEnabled, true)
+	common.SetContextKey(tokenCtx, constant.ContextKeyTokenGroupLimit, map[string]bool{
+		"gb": true,
 	})
 	GetPricing(tokenCtx)
 	require.Equal(t, http.StatusOK, tokenRecorder.Code)

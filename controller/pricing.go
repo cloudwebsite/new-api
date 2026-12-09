@@ -40,8 +40,9 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 	return filtered
 }
 
-// filterPricingByPublicVendors 匿名定价专用：开关开时仅保留白名单厂商；名单空则空目录。
-func filterPricingByPublicVendors(pricing []model.Pricing, allowed map[int]bool) []model.Pricing {
+// filterPricingByPublicGroups 匿名定价专用：开关开时仅保留白名单渠道分组；名单空则空目录。
+// enable_groups 含 "all" 时与可用分组过滤一致：白名单非空即视为命中。
+func filterPricingByPublicGroups(pricing []model.Pricing, allowed map[string]bool) []model.Pricing {
 	if len(pricing) == 0 {
 		return pricing
 	}
@@ -50,7 +51,14 @@ func filterPricingByPublicVendors(pricing []model.Pricing, allowed map[int]bool)
 	}
 	filtered := make([]model.Pricing, 0, len(pricing))
 	for _, item := range pricing {
-		if allowed[item.VendorID] {
+		keep := false
+		for _, group := range item.EnableGroup {
+			if group == "all" || allowed[group] {
+				keep = true
+				break
+			}
+		}
+		if keep {
 			filtered = append(filtered, item)
 		}
 	}
@@ -77,7 +85,7 @@ func vendorsUsedByPricing(vendors []model.PricingVendor, pricing []model.Pricing
 	return out
 }
 
-// filterPricingByTokenLimits 与 ListModels 同源：非空的模型限制 / 厂商白名单取交集。
+// filterPricingByTokenLimits 与 ListModels 同源：非空的模型限制 / 渠道分组白名单取交集。
 func filterPricingByTokenLimits(c *gin.Context, pricing []model.Pricing) []model.Pricing {
 	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
 	var tokenModelLimit map[string]bool
@@ -90,18 +98,20 @@ func filterPricingByTokenLimits(c *gin.Context, pricing []model.Pricing) []model
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	vendorLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled)
-	var tokenVendorLimit map[int]bool
-	if vendorLimitEnable {
-		s, ok := common.GetContextKey(c, constant.ContextKeyTokenVendorLimit)
+	groupLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
+	var groupLimitModels map[string]bool
+	if groupLimitEnable {
+		s, ok := common.GetContextKey(c, constant.ContextKeyTokenGroupLimit)
+		var tokenGroupLimit map[string]bool
 		if ok {
-			tokenVendorLimit, _ = s.(map[int]bool)
+			tokenGroupLimit, _ = s.(map[string]bool)
 		}
-		if tokenVendorLimit == nil {
-			tokenVendorLimit = map[int]bool{}
+		if tokenGroupLimit == nil {
+			tokenGroupLimit = map[string]bool{}
 		}
+		groupLimitModels = middleware.BuildTokenGroupLimitModelSet(tokenGroupLimit)
 	}
-	if !modelLimitEnable && !vendorLimitEnable {
+	if !modelLimitEnable && !groupLimitEnable {
 		return pricing
 	}
 	filtered := make([]model.Pricing, 0, len(pricing))
@@ -112,7 +122,7 @@ func filterPricingByTokenLimits(c *gin.Context, pricing []model.Pricing) []model
 				continue
 			}
 		}
-		if vendorLimitEnable && !middleware.TokenVendorLimitAllows(tokenVendorLimit, item.ModelName) {
+		if groupLimitEnable && !middleware.TokenGroupLimitModelSetAllows(groupLimitModels, item.ModelName) {
 			continue
 		}
 		filtered = append(filtered, item)
@@ -156,8 +166,8 @@ func GetPricing(c *gin.Context) {
 		// 带业务 API 密钥：与 /v1/models 同源收窄，不套匿名访客白名单。
 		pricing = filterPricingByTokenLimits(c, pricing)
 	} else if c.GetInt("id") == 0 && operation_setting.IsPublicModelCatalogEnabled() {
-		// 未登录且无密钥：套系统无密钥专用厂商白名单。
-		pricing = filterPricingByPublicVendors(pricing, operation_setting.GetPublicModelCatalogVendorIDSet())
+		// 未登录且无密钥：套系统无密钥专用渠道分组白名单。
+		pricing = filterPricingByPublicGroups(pricing, operation_setting.GetPublicModelCatalogGroupNameSet())
 	}
 	// Order against real names (manual pins + usage totals), then mask the
 	// returned names so they match the masked pricing rows.

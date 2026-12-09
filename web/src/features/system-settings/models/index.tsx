@@ -70,7 +70,7 @@ const defaultModelSettings: ModelSettings = {
   'model_mask_setting.rules_saved': false,
   'model_mask_setting.rules': '[]',
   'public_model_catalog.enabled': false,
-  'public_model_catalog.vendor_ids': '[]',
+  'public_model_catalog.group_names': '[]',
 }
 
 export function ModelSettings() {

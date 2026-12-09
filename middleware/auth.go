@@ -699,12 +699,12 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 	} else {
 		c.Set("token_model_limit_enabled", false)
 	}
-	if token.VendorLimitsEnabled {
-		c.Set("token_vendor_limit_enabled", true)
-		c.Set("token_vendor_limit", token.GetVendorLimitsMap())
-	} else {
-		c.Set("token_vendor_limit_enabled", false)
-	}
+		if token.GroupLimitsEnabled {
+			c.Set("token_group_limit_enabled", true)
+			c.Set("token_group_limit", token.GetGroupLimitsMap())
+		} else {
+			c.Set("token_group_limit_enabled", false)
+		}
 	common.SetContextKey(c, constant.ContextKeyTokenGroup, token.Group)
 	common.SetContextKey(c, constant.ContextKeyTokenCrossGroupRetry, token.CrossGroupRetry)
 	if token.AutoGroups != "" {

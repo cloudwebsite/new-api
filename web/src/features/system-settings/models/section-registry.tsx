@@ -159,9 +159,10 @@ const MODELS_SECTIONS = [
         defaultValues={{
           'public_model_catalog.enabled':
             settings['public_model_catalog.enabled'] ?? false,
-          'public_model_catalog.vendor_ids':
-            settings['public_model_catalog.vendor_ids'] ?? '[]',
+          'public_model_catalog.group_names':
+            settings['public_model_catalog.group_names'] ?? '[]',
         }}
+        groupRatioJson={settings.GroupRatio}
       />
     ),
   },

@@ -1092,16 +1092,16 @@ func checkResponsesWSModelAccess(c *gin.Context, modelName string) *types.NewAPI
 			return types.NewErrorWithStatusCode(fmt.Errorf("token is not allowed to use model %s", modelName), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
 	}
-	if common.GetContextKeyBool(c, appconstant.ContextKeyTokenVendorLimitEnabled) {
-		raw, ok := common.GetContextKey(c, appconstant.ContextKeyTokenVendorLimit)
-		if !ok {
-			return types.NewErrorWithStatusCode(errors.New("token has no model access"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		if common.GetContextKeyBool(c, appconstant.ContextKeyTokenGroupLimitEnabled) {
+			raw, ok := common.GetContextKey(c, appconstant.ContextKeyTokenGroupLimit)
+			if !ok {
+				return types.NewErrorWithStatusCode(errors.New("token has no model access"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+			}
+			tokenGroupLimit, _ := raw.(map[string]bool)
+			if !middleware.TokenGroupLimitAllows(tokenGroupLimit, modelName) {
+				return types.NewErrorWithStatusCode(fmt.Errorf("token is not allowed to use the channel group of model %s", modelName), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+			}
 		}
-		tokenVendorLimit, _ := raw.(map[int]bool)
-		if !middleware.TokenVendorLimitAllows(tokenVendorLimit, modelName) {
-			return types.NewErrorWithStatusCode(fmt.Errorf("token is not allowed to use the vendor of model %s", modelName), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
-		}
-	}
 	return nil
 }
 

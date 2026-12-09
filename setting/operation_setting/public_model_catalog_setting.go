@@ -1,7 +1,6 @@
 package operation_setting
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -9,19 +8,19 @@ import (
 )
 
 const (
-	PublicModelCatalogEnabledOptionKey   = "public_model_catalog.enabled"
-	PublicModelCatalogVendorIDsOptionKey = "public_model_catalog.vendor_ids"
+	PublicModelCatalogEnabledOptionKey    = "public_model_catalog.enabled"
+	PublicModelCatalogGroupNamesOptionKey = "public_model_catalog.group_names"
 )
 
-// PublicModelCatalogSetting 控制匿名 /api/pricing 可见的厂商白名单。
+// PublicModelCatalogSetting 控制匿名 /api/pricing 可见的渠道分组白名单。
 type PublicModelCatalogSetting struct {
-	Enabled   bool  `json:"enabled"`
-	VendorIDs []int `json:"vendor_ids"`
+	Enabled    bool     `json:"enabled"`
+	GroupNames []string `json:"group_names"`
 }
 
 var publicModelCatalogSetting = PublicModelCatalogSetting{
-	Enabled:   false,
-	VendorIDs: []int{},
+	Enabled:    false,
+	GroupNames: []string{},
 }
 
 func init() {
@@ -36,14 +35,15 @@ func IsPublicModelCatalogEnabled() bool {
 	return publicModelCatalogSetting.Enabled
 }
 
-func GetPublicModelCatalogVendorIDSet() map[int]bool {
-	ids := publicModelCatalogSetting.VendorIDs
-	out := make(map[int]bool, len(ids))
-	for _, id := range ids {
-		// 负 ID 为定价默认展示厂商，须纳入匿名目录白名单。
-		if id != 0 {
-			out[id] = true
+func GetPublicModelCatalogGroupNameSet() map[string]bool {
+	names := publicModelCatalogSetting.GroupNames
+	out := make(map[string]bool, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" || name == "auto" {
+			continue
 		}
+		out[name] = true
 	}
 	return out
 }
@@ -59,15 +59,21 @@ func ValidatePublicModelCatalogOption(key, value string) error {
 			return common.NewMessage("Invalid public model catalog setting")
 		}
 		return nil
-	case "vendor_ids":
-		var ids []int
-		if err := common.UnmarshalJsonStr(value, &ids); err != nil {
-			return common.NewMessage("Invalid public model catalog vendor ids")
+	case "group_names":
+		var names []string
+		if err := common.UnmarshalJsonStr(value, &names); err != nil {
+			return common.NewMessage("Invalid public model catalog group names")
 		}
-		for _, id := range ids {
-			if id == 0 {
-				return fmt.Errorf("public model catalog vendor id must be non-zero")
+		seen := make(map[string]struct{}, len(names))
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if name == "" || name == "auto" {
+				return common.NewMessage("Invalid public model catalog group name")
 			}
+			if _, ok := seen[name]; ok {
+				return common.NewMessage("Duplicate public model catalog group name")
+			}
+			seen[name] = struct{}{}
 		}
 		return nil
 	default:

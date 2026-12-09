@@ -77,10 +77,10 @@ export async function getTokenAutoGroups(): Promise<
   return res.data
 }
 
-// Create a new API key
+// Create a new API key (response includes plaintext key once)
 export async function createApiKey(
   data: ApiKeyFormData
-): Promise<ApiResponse<ApiKey>> {
+): Promise<ApiResponse<{ id: number; key: string }>> {
   const res = await api.post('/api/token/', data)
   return res.data
 }

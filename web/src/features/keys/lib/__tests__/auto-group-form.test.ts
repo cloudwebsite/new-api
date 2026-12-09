@@ -50,8 +50,8 @@ const baseApiKey: ApiKey = {
   cross_group_retry: true,
   model_limits_enabled: false,
   model_limits: '',
-  vendor_limits_enabled: false,
-  vendor_limits: '',
+  group_limits_enabled: false,
+  group_limits: '',
   allow_ips: '',
   allow_user_quota_query: false,
 }

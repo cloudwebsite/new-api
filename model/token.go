@@ -3,7 +3,6 @@ package model
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,26 +12,26 @@ import (
 )
 
 type Token struct {
-	Id                  int            `json:"id"`
-	UserId              int            `json:"user_id" gorm:"index"`
-	Key                 string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
-	Status              int            `json:"status" gorm:"default:1"`
-	Name                string         `json:"name" gorm:"index" `
-	CreatedTime         int64          `json:"created_time" gorm:"bigint"`
-	AccessedTime        int64          `json:"accessed_time" gorm:"bigint"`
-	ExpiredTime         int64          `json:"expired_time" gorm:"bigint;default:-1"` // -1 means never expired
-	RemainQuota         int            `json:"remain_quota" gorm:"default:0"`
-	UnlimitedQuota      bool           `json:"unlimited_quota"`
-	ModelLimitsEnabled  bool           `json:"model_limits_enabled"`
-	ModelLimits         string         `json:"model_limits" gorm:"type:text"`
-	VendorLimitsEnabled bool           `json:"vendor_limits_enabled"`
-	VendorLimits        string         `json:"vendor_limits" gorm:"type:text"` // 逗号分隔的厂商 ID 白名单
-	AllowIps            *string        `json:"allow_ips" gorm:"default:''"`
-	UsedQuota           int            `json:"used_quota" gorm:"default:0"` // used quota
-	Group               string         `json:"group" gorm:"default:''"`
-	CrossGroupRetry     bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
-	AutoGroups          string         `json:"-" gorm:"type:text"`
-	DeletedAt           gorm.DeletedAt `gorm:"index"`
+	Id                 int            `json:"id"`
+	UserId             int            `json:"user_id" gorm:"index"`
+	Key                string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
+	Status             int            `json:"status" gorm:"default:1"`
+	Name               string         `json:"name" gorm:"index" `
+	CreatedTime        int64          `json:"created_time" gorm:"bigint"`
+	AccessedTime       int64          `json:"accessed_time" gorm:"bigint"`
+	ExpiredTime        int64          `json:"expired_time" gorm:"bigint;default:-1"` // -1 means never expired
+	RemainQuota        int            `json:"remain_quota" gorm:"default:0"`
+	UnlimitedQuota     bool           `json:"unlimited_quota"`
+	ModelLimitsEnabled bool           `json:"model_limits_enabled"`
+	ModelLimits        string         `json:"model_limits" gorm:"type:text"`
+	GroupLimitsEnabled bool           `json:"group_limits_enabled"`
+	GroupLimits        string         `json:"group_limits" gorm:"type:text"` // 逗号分隔的渠道分组名白名单
+	AllowIps           *string        `json:"allow_ips" gorm:"default:''"`
+	UsedQuota          int            `json:"used_quota" gorm:"default:0"` // used quota
+	Group              string         `json:"group" gorm:"default:''"`
+	CrossGroupRetry    bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
+	AutoGroups         string         `json:"-" gorm:"type:text"`
+	DeletedAt          gorm.DeletedAt `gorm:"index"`
 	// 允许用此令牌查询所属用户的额度；新建令牌默认开启，已有令牌升级后保持关闭
 	AllowUserQuotaQuery bool   `json:"allow_user_quota_query"`
 	CacheExpiresAt      int64  `json:"-" gorm:"-"`
@@ -320,7 +319,7 @@ func (token *Token) Update() (err error) {
 		common.SysLog(common.LogText("failed to invalidate token cache before update: %s", cacheErr.Error()))
 	}
 	return DB.Model(token).Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
-		"model_limits_enabled", "model_limits", "vendor_limits_enabled", "vendor_limits",
+		"model_limits_enabled", "model_limits", "group_limits_enabled", "group_limits",
 		"allow_ips", "group", "cross_group_retry", "auto_groups",
 		"allow_user_quota_query").Updates(token).Error
 }
@@ -360,36 +359,36 @@ func (token *Token) GetModelLimitsMap() map[string]bool {
 	return limitsMap
 }
 
-func (token *Token) IsVendorLimitsEnabled() bool {
-	return token.VendorLimitsEnabled
+func (token *Token) IsGroupLimitsEnabled() bool {
+	return token.GroupLimitsEnabled
 }
 
-func (token *Token) GetVendorLimits() []int {
-	if token.VendorLimits == "" {
+func (token *Token) GetGroupLimits() []string {
+	if token.GroupLimits == "" {
 		return nil
 	}
-	parts := strings.Split(token.VendorLimits, ",")
-	ids := make([]int, 0, len(parts))
+	parts := strings.Split(token.GroupLimits, ",")
+	groups := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
-		if part == "" {
+		if part == "" || part == "auto" {
 			continue
 		}
-		id, err := strconv.Atoi(part)
-		// 0 表示未挂厂商；负 ID 是定价展示用的默认厂商（见 pricing_default）。
-		if err != nil || id == 0 {
+		if _, ok := seen[part]; ok {
 			continue
 		}
-		ids = append(ids, id)
+		seen[part] = struct{}{}
+		groups = append(groups, part)
 	}
-	return ids
+	return groups
 }
 
-func (token *Token) GetVendorLimitsMap() map[int]bool {
-	limits := token.GetVendorLimits()
-	limitsMap := make(map[int]bool, len(limits))
-	for _, id := range limits {
-		limitsMap[id] = true
+func (token *Token) GetGroupLimitsMap() map[string]bool {
+	limits := token.GetGroupLimits()
+	limitsMap := make(map[string]bool, len(limits))
+	for _, group := range limits {
+		limitsMap[group] = true
 	}
 	return limitsMap
 }

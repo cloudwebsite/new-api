@@ -266,16 +266,18 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	vendorLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled)
-	var tokenVendorLimit map[int]bool
-	if vendorLimitEnable {
-		s, ok := common.GetContextKey(c, constant.ContextKeyTokenVendorLimit)
+	groupLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
+	var groupLimitModels map[string]bool
+	if groupLimitEnable {
+		s, ok := common.GetContextKey(c, constant.ContextKeyTokenGroupLimit)
+		var tokenGroupLimit map[string]bool
 		if ok {
-			tokenVendorLimit, _ = s.(map[int]bool)
+			tokenGroupLimit, _ = s.(map[string]bool)
 		}
-		if tokenVendorLimit == nil {
-			tokenVendorLimit = map[int]bool{}
+		if tokenGroupLimit == nil {
+			tokenGroupLimit = map[string]bool{}
 		}
+		groupLimitModels = middleware.BuildTokenGroupLimitModelSet(tokenGroupLimit)
 	}
 	models := service.GetGroupsEnabledModels(ownerGroups)
 	for _, modelName := range models {
@@ -285,7 +287,7 @@ func ListModels(c *gin.Context, modelType int) {
 				continue
 			}
 		}
-		if vendorLimitEnable && !middleware.TokenVendorLimitAllows(tokenVendorLimit, modelName) {
+		if groupLimitEnable && !middleware.TokenGroupLimitModelSetAllows(groupLimitModels, modelName) {
 			continue
 		}
 		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {

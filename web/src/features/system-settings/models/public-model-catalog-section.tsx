@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -25,8 +24,6 @@ import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { getPricing } from '@/features/pricing/api'
-import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
@@ -34,19 +31,40 @@ import { useUpdateOption } from '../hooks/use-update-option'
 type PublicModelCatalogSectionProps = {
   defaultValues: {
     'public_model_catalog.enabled': boolean
-    'public_model_catalog.vendor_ids': string
+    'public_model_catalog.group_names': string
   }
+  groupRatioJson?: string
 }
 
-function parseVendorIds(raw: string): string[] {
+function parseGroupNames(raw: string): string[] {
   try {
     const parsed = JSON.parse(raw || '[]') as unknown
     if (!Array.isArray(parsed)) return []
-    return parsed
-      .map((id) => Number(id))
-      // 负 ID 为定价默认展示厂商，与 /api/pricing 同源。
-      .filter((id) => Number.isInteger(id) && id !== 0)
-      .map(String)
+    const seen = new Set<string>()
+    const names: string[] = []
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue
+      const name = item.trim()
+      if (!name || name === 'auto' || seen.has(name)) continue
+      seen.add(name)
+      names.push(name)
+    }
+    return names
+  } catch {
+    return []
+  }
+}
+
+function parseGroupRatioNames(raw: string | undefined): string[] {
+  try {
+    const parsed = JSON.parse(raw || '{}') as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return []
+    }
+    return Object.keys(parsed as Record<string, unknown>)
+      .map((name) => name.trim())
+      .filter((name) => name && name !== 'auto')
+      .sort((a, b) => a.localeCompare(b))
   } catch {
     return []
   }
@@ -54,70 +72,63 @@ function parseVendorIds(raw: string): string[] {
 
 export function PublicModelCatalogSection({
   defaultValues,
+  groupRatioJson,
 }: PublicModelCatalogSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
   const [enabled, setEnabled] = useState(
     defaultValues['public_model_catalog.enabled']
   )
-  const [vendorIds, setVendorIds] = useState(() =>
-    parseVendorIds(defaultValues['public_model_catalog.vendor_ids'])
+  const [groupNames, setGroupNames] = useState(() =>
+    parseGroupNames(defaultValues['public_model_catalog.group_names'])
   )
   const [baseline, setBaseline] = useState(() => ({
     enabled: defaultValues['public_model_catalog.enabled'],
-    vendorIdsJson: JSON.stringify(
-      parseVendorIds(defaultValues['public_model_catalog.vendor_ids'])
-        .map(Number)
-        .sort((a, b) => a - b)
+    groupNamesJson: JSON.stringify(
+      parseGroupNames(defaultValues['public_model_catalog.group_names']).sort(
+        (a, b) => a.localeCompare(b)
+      )
     ),
   }))
 
   useEffect(() => {
-    const nextIds = parseVendorIds(
-      defaultValues['public_model_catalog.vendor_ids']
+    const nextNames = parseGroupNames(
+      defaultValues['public_model_catalog.group_names']
     )
     setEnabled(defaultValues['public_model_catalog.enabled'])
-    setVendorIds(nextIds)
+    setGroupNames(nextNames)
     setBaseline({
       enabled: defaultValues['public_model_catalog.enabled'],
-      vendorIdsJson: JSON.stringify(
-        nextIds.map(Number).sort((a, b) => a - b)
+      groupNamesJson: JSON.stringify(
+        [...nextNames].sort((a, b) => a.localeCompare(b))
       ),
     })
   }, [defaultValues])
 
-  const { data: pricingData } = useQuery({
-    queryKey: ['pricing-vendors-public-catalog'],
-    queryFn: async () => requireServerSuccess(await getPricing()),
-    staleTime: 60_000,
-  })
-
-  const vendorOptions = useMemo(() => {
-    const used = new Set(
-      (pricingData?.data || [])
-        .map((model) => model.vendor_id)
-        .filter((id): id is number => typeof id === 'number' && id !== 0)
-    )
-    return (pricingData?.vendors || [])
-      .filter((vendor) => used.has(vendor.id))
-      .map((vendor) => ({
-        label: vendor.name,
-        value: String(vendor.id),
+  const groupOptions = useMemo(() => {
+    const fromRatio = parseGroupRatioNames(groupRatioJson)
+    const selected = new Set(groupNames)
+    const merged = new Set([...fromRatio, ...selected])
+    return [...merged]
+      .sort((a, b) => a.localeCompare(b))
+      .map((name) => ({
+        label: name,
+        value: name,
       }))
-      .sort((a, b) => a.label.localeCompare(b.label))
-  }, [pricingData])
+  }, [groupNames, groupRatioJson])
 
-  const currentVendorIdsJson = JSON.stringify(
-    vendorIds.map(Number).sort((a, b) => a - b)
+  const currentGroupNamesJson = JSON.stringify(
+    [...groupNames].sort((a, b) => a.localeCompare(b))
   )
   const isDirty =
-    enabled !== baseline.enabled || currentVendorIdsJson !== baseline.vendorIdsJson
+    enabled !== baseline.enabled ||
+    currentGroupNamesJson !== baseline.groupNamesJson
 
   const onSave = async () => {
-    if (enabled && vendorIds.length === 0) {
+    if (enabled && groupNames.length === 0) {
       toast.warning(
         t(
-          'Public catalog is on with an empty vendor whitelist: anonymous /api/pricing will return no models.'
+          'Public catalog is on with an empty channel group whitelist: anonymous /api/pricing will return no models.'
         )
       )
     }
@@ -125,16 +136,16 @@ export function PublicModelCatalogSection({
     if (enabled !== baseline.enabled) {
       ops.push({ key: 'public_model_catalog.enabled', value: enabled })
     }
-    if (currentVendorIdsJson !== baseline.vendorIdsJson) {
+    if (currentGroupNamesJson !== baseline.groupNamesJson) {
       ops.push({
-        key: 'public_model_catalog.vendor_ids',
-        value: JSON.stringify(vendorIds.map(Number)),
+        key: 'public_model_catalog.group_names',
+        value: JSON.stringify(groupNames),
       })
     }
     for (const op of ops) {
       await updateOption.mutateAsync(op)
     }
-    setBaseline({ enabled, vendorIdsJson: currentVendorIdsJson })
+    setBaseline({ enabled, groupNamesJson: currentGroupNamesJson })
   }
 
   return (
@@ -143,11 +154,11 @@ export function PublicModelCatalogSection({
         <div className='flex items-center justify-between gap-4'>
           <div className='space-y-1'>
             <Label htmlFor='public-model-catalog-enabled'>
-              {t('Enable guest vendor whitelist')}
+              {t('Enable guest channel group whitelist')}
             </Label>
             <p className='text-muted-foreground text-sm'>
               {t(
-                'When enabled, anonymous /api/pricing only shows models from the selected vendors. Logged-in users are unaffected.'
+                'When enabled, anonymous /api/pricing only shows models from the selected channel groups. Logged-in users are unaffected.'
               )}
             </p>
           </div>
@@ -159,12 +170,12 @@ export function PublicModelCatalogSection({
         </div>
 
         <div className='space-y-2'>
-          <Label>{t('Allowed vendors for guests')}</Label>
+          <Label>{t('Allowed channel groups for guests')}</Label>
           <MultiSelect
-            options={vendorOptions}
-            selected={vendorIds}
-            onChange={setVendorIds}
-            placeholder={t('Select vendors')}
+            options={groupOptions}
+            selected={groupNames}
+            onChange={setGroupNames}
+            placeholder={t('Select channel groups')}
           />
           <p className='text-muted-foreground text-sm'>
             {t(

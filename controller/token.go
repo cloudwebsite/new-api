@@ -351,22 +351,22 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	cleanToken := model.Token{
-		UserId:              c.GetInt("id"),
-		Name:                token.Name,
-		Key:                 key,
-		CreatedTime:         common.GetTimestamp(),
-		AccessedTime:        common.GetTimestamp(),
-		ExpiredTime:         token.ExpiredTime,
-		RemainQuota:         token.RemainQuota,
-		UnlimitedQuota:      token.UnlimitedQuota,
-		ModelLimitsEnabled:  token.ModelLimitsEnabled,
-		ModelLimits:         token.ModelLimits,
-		VendorLimitsEnabled: token.VendorLimitsEnabled,
-		VendorLimits:        token.VendorLimits,
-		AllowIps:            token.AllowIps,
-		Group:               token.Group,
-		CrossGroupRetry:     token.CrossGroupRetry,
-		AutoGroups:          token.AutoGroups,
+		UserId:             c.GetInt("id"),
+		Name:               token.Name,
+		Key:                key,
+		CreatedTime:        common.GetTimestamp(),
+		AccessedTime:       common.GetTimestamp(),
+		ExpiredTime:        token.ExpiredTime,
+		RemainQuota:        token.RemainQuota,
+		UnlimitedQuota:     token.UnlimitedQuota,
+		ModelLimitsEnabled: token.ModelLimitsEnabled,
+		ModelLimits:        token.ModelLimits,
+		GroupLimitsEnabled: token.GroupLimitsEnabled,
+		GroupLimits:        token.GroupLimits,
+		AllowIps:           token.AllowIps,
+		Group:              token.Group,
+		CrossGroupRetry:    token.CrossGroupRetry,
+		AutoGroups:         token.AutoGroups,
 	}
 	cleanToken.AllowUserQuotaQuery = request.AllowUserQuotaQuery == nil || *request.AllowUserQuotaQuery
 	err = cleanToken.Insert()
@@ -376,9 +376,9 @@ func AddToken(c *gin.Context) {
 	}
 	params["id"] = cleanToken.Id
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
+	common.ApiSuccess(c, gin.H{
+		"id":  cleanToken.Id,
+		"key": cleanToken.GetFullKey(),
 	})
 }
 
@@ -460,8 +460,8 @@ func UpdateToken(c *gin.Context) {
 		cleanToken.UnlimitedQuota = token.UnlimitedQuota
 		cleanToken.ModelLimitsEnabled = token.ModelLimitsEnabled
 		cleanToken.ModelLimits = token.ModelLimits
-		cleanToken.VendorLimitsEnabled = token.VendorLimitsEnabled
-		cleanToken.VendorLimits = token.VendorLimits
+		cleanToken.GroupLimitsEnabled = token.GroupLimitsEnabled
+		cleanToken.GroupLimits = token.GroupLimits
 		cleanToken.AllowIps = token.AllowIps
 		if request.AllowUserQuotaQuery != nil {
 			cleanToken.AllowUserQuotaQuery = *request.AllowUserQuotaQuery
@@ -497,8 +497,8 @@ func UpdateToken(c *gin.Context) {
 			{"unlimited_quota", previous.UnlimitedQuota != cleanToken.UnlimitedQuota},
 			{"model_limits_enabled", previous.ModelLimitsEnabled != cleanToken.ModelLimitsEnabled},
 			{"model_limits", previous.ModelLimits != cleanToken.ModelLimits},
-			{"vendor_limits_enabled", previous.VendorLimitsEnabled != cleanToken.VendorLimitsEnabled},
-			{"vendor_limits", previous.VendorLimits != cleanToken.VendorLimits},
+			{"group_limits_enabled", previous.GroupLimitsEnabled != cleanToken.GroupLimitsEnabled},
+			{"group_limits", previous.GroupLimits != cleanToken.GroupLimits},
 			{"allow_ips", (previous.AllowIps == nil) != (cleanToken.AllowIps == nil) ||
 				(previous.AllowIps != nil && cleanToken.AllowIps != nil && *previous.AllowIps != *cleanToken.AllowIps)},
 			{"allow_user_quota_query", previous.AllowUserQuotaQuery != cleanToken.AllowUserQuotaQuery},
@@ -568,16 +568,18 @@ func ListTokenModels(c *gin.Context) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	vendorLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenVendorLimitEnabled)
-	var tokenVendorLimit map[int]bool
-	if vendorLimitEnable {
-		s, ok := common.GetContextKey(c, constant.ContextKeyTokenVendorLimit)
+	groupLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
+	var groupLimitModels map[string]bool
+	if groupLimitEnable {
+		s, ok := common.GetContextKey(c, constant.ContextKeyTokenGroupLimit)
+		var tokenGroupLimit map[string]bool
 		if ok {
-			tokenVendorLimit, _ = s.(map[int]bool)
+			tokenGroupLimit, _ = s.(map[string]bool)
 		}
-		if tokenVendorLimit == nil {
-			tokenVendorLimit = map[int]bool{}
+		if tokenGroupLimit == nil {
+			tokenGroupLimit = map[string]bool{}
 		}
+		groupLimitModels = middleware.BuildTokenGroupLimitModelSet(tokenGroupLimit)
 	}
 
 	names := make([]string, 0)
@@ -588,7 +590,7 @@ func ListTokenModels(c *gin.Context) {
 				continue
 			}
 		}
-		if vendorLimitEnable && !middleware.TokenVendorLimitAllows(tokenVendorLimit, modelName) {
+		if groupLimitEnable && !middleware.TokenGroupLimitModelSetAllows(groupLimitModels, modelName) {
 			continue
 		}
 		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
