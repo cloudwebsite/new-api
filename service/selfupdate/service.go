@@ -33,12 +33,14 @@ var (
 )
 
 type Status struct {
-	Phase            string    `json:"phase"`
-	CurrentVersion   string    `json:"current_version"`
-	TargetVersion    string    `json:"target_version"`
-	ProgressPercent  int32     `json:"progress_percent"`
-	ErrorMessage     string    `json:"error_message"`
+	Phase           string    `json:"phase"`
+	CurrentVersion  string    `json:"current_version"`
+	TargetVersion   string    `json:"target_version"`
+	ProgressPercent int32     `json:"progress_percent"`
+	ErrorMessage    string    `json:"error_message"`
 	SupervisorKind  string    `json:"supervisor_kind"`
+	SourceMode      string    `json:"source_mode,omitempty"`
+	Source          string    `json:"source,omitempty"`
 	HasUpdate       bool      `json:"has_update"`
 	Notes           string    `json:"notes"`
 	LatestVersion   string    `json:"latest_version"`
@@ -67,7 +69,6 @@ type Service struct {
 	disabled string
 	repo     string
 	apiBase  string
-	accels   []string
 }
 
 var defaultService = NewService()
@@ -82,15 +83,10 @@ func NewService() *Service {
 		}
 	}
 	// 发行仓库内置，不通过环境变量或管理界面暴露。
-	accels := append([]string(nil), defaultAccelerators...)
-	if custom := strings.TrimSpace(os.Getenv("NEW_API_UPDATE_ACCEL")); custom != "" {
-		accels = append([]string{strings.TrimRight(custom, "/")}, accels...)
-	}
 	return &Service{
 		binPath: bin,
 		repo:    defaultRepo,
 		apiBase: defaultAPIBase,
-		accels:  accels,
 		st: Status{
 			Phase: PhaseIdle,
 		},
@@ -236,13 +232,18 @@ func (s *Service) run() {
 
 	newPath := filepath.Join(dir, newName)
 	_ = os.Remove(newPath)
-	urls := []string{asset.BrowserDownloadURL}
-	for _, accel := range s.accels {
-		urls = append(urls, proxyDownloadURL(accel, asset.BrowserDownloadURL))
+	cfg := LoadSourceConfig()
+	urls := downloadURLs(cfg, asset.BrowserDownloadURL)
+	if len(urls) == 0 {
+		fail(errors.New("no download URL candidates for the configured source mode"))
+		return
 	}
 	var dlErr error
 	for i, url := range urls {
 		started := false
+		s.mu.Lock()
+		s.st.Source = shortenDownloadSource(url, asset.BrowserDownloadURL)
+		s.mu.Unlock()
 		if err := downloadToFile(ctx, url, newPath, asset.Size, func(received, total int64) {
 			if total <= 0 {
 				return
@@ -320,7 +321,23 @@ func (s *Service) Snapshot() Status {
 	s.mu.Unlock()
 	st.CurrentVersion = common.Version
 	st.Busy = busy
-	st.SupervisorKind = DetectSupervisor()
+	cfg := LoadSourceConfig()
+	st.SupervisorKind = EffectiveSupervisor()
+	st.SourceMode = cfg.Mode
+	if st.Source == "" {
+		switch cfg.Mode {
+		case SourceModeGitHub:
+			st.Source = "github"
+		case SourceModeAccel:
+			if len(cfg.Accels) > 0 {
+				st.Source = cfg.Accels[0]
+			} else {
+				st.Source = "accel"
+			}
+		default:
+			st.Source = "auto"
+		}
+	}
 	st.UpdateReady = !IsContainer() && runtime.GOOS == "linux" && runtime.GOARCH == "amd64" && s.disabled == ""
 	if !st.UpdateReady {
 		switch {
@@ -412,3 +429,18 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
+func shortenDownloadSource(url, original string) string {
+	if url == original {
+		return "github"
+	}
+	if strings.HasPrefix(url, original) {
+		return "github"
+	}
+	if idx := strings.Index(url, "https://github.com/"); idx > 0 {
+		return strings.TrimRight(url[:idx], "/")
+	}
+	if idx := strings.Index(url, "http://github.com/"); idx > 0 {
+		return strings.TrimRight(url[:idx], "/")
+	}
+	return url
+}

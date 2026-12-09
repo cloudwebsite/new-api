@@ -523,6 +523,12 @@ func RouteTaskPluginEndpoint() gin.HandlerFunc {
 			pinEndpoint(c)
 			return
 		}
+		if request.Model != "" {
+			resolved, rejected := resolveInboundModelName(c, request.Model)
+			if !rejected {
+				request.Model = resolved
+			}
+		}
 		endpoint, found := lookupTaskPluginEndpoint(generation, c.Request.Method, c.Request.URL.Path, request.Model)
 		if !found {
 			c.Set(contextKeyTaskPluginEndpointModel, *request)

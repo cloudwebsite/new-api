@@ -105,6 +105,12 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
         kind: serverStatus.supervisor_kind,
       })
     : ''
+  let sourceModeText = t('Auto')
+  if (serverStatus?.source_mode === 'github') {
+    sourceModeText = t('GitHub direct')
+  } else if (serverStatus?.source_mode === 'accel') {
+    sourceModeText = t('Accelerated mirror')
+  }
 
   const checkAgain = () => {
     if (online.isRoot) {
@@ -218,6 +224,12 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
             <dd className='font-medium break-all'>
               {serverStatus?.supervisor_kind}
             </dd>
+          </div>
+        )}
+        {serverStatus?.source_mode && (
+          <div className='min-w-0'>
+            <dt className='text-muted-foreground'>{t('Source mode')}</dt>
+            <dd className='font-medium break-all'>{sourceModeText}</dd>
           </div>
         )}
         {serverStatus?.phase && serverStatus.phase !== 'idle' && (

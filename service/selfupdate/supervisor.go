@@ -18,13 +18,15 @@ func IsContainer() bool {
 	return false
 }
 
-// DetectSupervisor 探测进程管理器：显式环境变量 > 祖先进程 > cgroup。
+// DetectSupervisor 返回生效的进程管理器（配置/环境覆盖 > 自动探测）。
 func DetectSupervisor() string {
+	return EffectiveSupervisor()
+}
+
+// detectSupervisorAuto 仅自动探测（不含配置与 NEW_API_SUPERVISOR 覆盖）。
+func detectSupervisorAuto() string {
 	if IsContainer() {
 		return "docker"
-	}
-	if v := strings.TrimSpace(os.Getenv("NEW_API_SUPERVISOR")); v != "" {
-		return v
 	}
 	if os.Getenv("INVOCATION_ID") != "" {
 		return "systemd"

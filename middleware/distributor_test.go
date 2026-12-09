@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -327,6 +328,77 @@ func TestTokenModelLimitAllowsExemptAtNameByFullName(t *testing.T) {
 
 	baseOnly := map[string]bool{"opaque": true}
 	assert.False(t, TokenModelLimitAllows(baseOnly, "opaque@sha256:deadbeef"))
+}
+
+func TestDistributeAcceptsMaskedModelID(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	mask := operation_setting.GetModelMaskSetting()
+	prevEnabled, prevSaved, prevRules := mask.Enabled, mask.RulesSaved, append([]operation_setting.ModelMaskRule(nil), mask.Rules...)
+	mask.Enabled = true
+	mask.RulesSaved = true
+	mask.Rules = operation_setting.DefaultModelMaskRules()
+	t.Cleanup(func() {
+		mask.Enabled = prevEnabled
+		mask.RulesSaved = prevSaved
+		mask.Rules = prevRules
+	})
+
+	db := setupChannelRoutingTestDB(t, "sqlite")
+	channel := &model.Channel{
+		Type:   constant.ChannelTypeOpenAI,
+		Key:    "mask-routing-test",
+		Group:  "default",
+		Models: "gpt-4o-mini",
+		Status: common.ChannelStatusEnabled,
+	}
+	require.NoError(t, db.Create(channel).Error)
+	require.NoError(t, channel.AddAbilities(db))
+	common.MemoryCacheEnabled = true
+	model.InitChannelCache()
+
+	router := gin.New()
+	router.POST("/v1/chat/completions", func(c *gin.Context) {
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+	}, Distribute(), func(c *gin.Context) {
+		assert.Equal(t, "gpt-4o-mini", common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+		assert.Equal(t, channel.Id, common.GetContextKeyInt(c, constant.ContextKeyChannelId))
+		c.Status(http.StatusNoContent)
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m-02"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", "en")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+	reject := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"gpt-4o-mini"}`))
+	reject.Header.Set("Content-Type", "application/json")
+	reject.Header.Set("Accept-Language", "en")
+	rejectW := httptest.NewRecorder()
+	router.ServeHTTP(rejectW, reject)
+	require.Equal(t, http.StatusServiceUnavailable, rejectW.Code, rejectW.Body.String())
+}
+
+func TestTokenModelLimitAllowsMaskedSpelling(t *testing.T) {
+	mask := operation_setting.GetModelMaskSetting()
+	prevEnabled, prevSaved, prevRules := mask.Enabled, mask.RulesSaved, append([]operation_setting.ModelMaskRule(nil), mask.Rules...)
+	mask.Enabled = true
+	mask.RulesSaved = true
+	mask.Rules = operation_setting.DefaultModelMaskRules()
+	t.Cleanup(func() {
+		mask.Enabled = prevEnabled
+		mask.RulesSaved = prevSaved
+		mask.Rules = prevRules
+	})
+
+	realOnly := map[string]bool{"gpt-4o-mini": true}
+	assert.True(t, TokenModelLimitAllows(realOnly, "m-02"))
+	assert.True(t, TokenModelLimitAllows(realOnly, "gpt-4o-mini"))
+
+	facingOnly := map[string]bool{"m-02": true}
+	assert.True(t, TokenModelLimitAllows(facingOnly, "gpt-4o-mini"))
+	assert.True(t, TokenModelLimitAllows(facingOnly, "m-02"))
 }
 
 func TestDistributeModelAvailability(t *testing.T) {

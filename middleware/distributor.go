@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/MoeForge/moego/ojson"
@@ -52,7 +53,8 @@ func Distribute() func(c *gin.Context) {
 			return
 		}
 		if modelRequest != nil && modelRequest.Model != "" {
-			if service.IsMaskedKeywordModel(modelRequest.Model) {
+			resolved, rejected := resolveInboundModelName(c, modelRequest.Model)
+			if rejected {
 				// Reject real keywords with the same shape as an unknown model,
 				// without echoing the keyword back to the client.
 				usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
@@ -62,9 +64,7 @@ func Distribute() func(c *gin.Context) {
 				}))
 				return
 			}
-			if realName, ok := service.UnmaskModelID(modelRequest.Model); ok {
-				modelRequest.Model = realName
-			}
+			modelRequest.Model = resolved
 		}
 		_, pinned, _ := constraints.ResolvedPin()
 		if !pinned {
@@ -153,6 +153,27 @@ func Distribute() func(c *gin.Context) {
 			service.RecordChannelAffinity(c, channel.Id)
 		}
 	}
+}
+
+// resolveInboundModelName maps a client-facing masked model id back to the
+// channel/ability name before routing, and rewrites the JSON body so later
+// parsers see the real ability name. rejected means the client sent a real
+// keyword that must look like an unknown model while masking is on.
+func resolveInboundModelName(c *gin.Context, name string) (resolved string, rejected bool) {
+	resolved, rejected = service.ResolveInboundModelID(name)
+	if rejected || resolved == "" || resolved == strings.TrimSpace(name) {
+		return resolved, rejected
+	}
+	if err := rewriteTaskPluginJSONModel(c, resolved); err != nil {
+		common.SysError(common.LogText("failed to rewrite masked model in request body: %s", err.Error()))
+	}
+	if cached, exists := c.Get(contextKeyTaskPluginEndpointModel); exists {
+		if cachedRequest, ok := cached.(ModelRequest); ok {
+			cachedRequest.Model = resolved
+			c.Set(contextKeyTaskPluginEndpointModel, cachedRequest)
+		}
+	}
+	return resolved, false
 }
 
 // noAvailableChannelMessage logs candidate plugin keys under the request ID.
@@ -600,9 +621,26 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 
 // TokenModelLimitAllows reports whether a token model-limit map authorizes
 // model. Exact name, wildcard-normalized name, and routing-normalized name
-// (modifiers and legacy aliases stripped) are all accepted. The Responses
-// WebSocket relay shares this rule so both transports admit the same names.
+// (modifiers and legacy aliases stripped) are all accepted. While model masking
+// is on, both the client-facing spelling and the real ability name are checked
+// so limits authored from either /v1/models or the admin catalog still match.
+// The Responses WebSocket relay shares this rule so both transports admit the
+// same names.
 func TokenModelLimitAllows(limit map[string]bool, model string) bool {
+	if tokenModelLimitEntryAllows(limit, model) {
+		return true
+	}
+	if !operation_setting.IsModelMaskEnabled() {
+		return false
+	}
+	if realName, ok := service.UnmaskModelID(model); ok && tokenModelLimitEntryAllows(limit, realName) {
+		return true
+	}
+	facing := service.MaskModelID(model)
+	return facing != model && tokenModelLimitEntryAllows(limit, facing)
+}
+
+func tokenModelLimitEntryAllows(limit map[string]bool, model string) bool {
 	if limit[model] {
 		return true
 	}

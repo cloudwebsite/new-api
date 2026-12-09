@@ -364,21 +364,26 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
-	if aiModel, ok := openAIModelsMap[modelId]; ok {
+	facingID := modelId
+	if resolved, rejected := service.ResolveInboundModelID(modelId); !rejected && resolved != "" {
+		modelId = resolved
+	}
+	if _, ok := openAIModelsMap[modelId]; ok {
+		built := buildOpenAIModel(modelId, nil)
 		switch modelType {
 		case constant.ChannelTypeAnthropic:
 			c.JSON(200, dto.AnthropicModel{
-				ID:          aiModel.Id,
-				CreatedAt:   time.Unix(int64(aiModel.Created), 0).UTC().Format(time.RFC3339),
-				DisplayName: aiModel.Id,
+				ID:          built.Id,
+				CreatedAt:   time.Unix(int64(built.Created), 0).UTC().Format(time.RFC3339),
+				DisplayName: built.Id,
 				Type:        "model",
 			})
 		default:
-			c.JSON(200, aiModel)
+			c.JSON(200, built)
 		}
 	} else {
 		openAIError := types.OpenAIError{
-			Message: fmt.Sprintf("The model '%s' does not exist", modelId),
+			Message: fmt.Sprintf("The model '%s' does not exist", facingID),
 			Type:    "invalid_request_error",
 			Param:   "model",
 			Code:    "model_not_found",

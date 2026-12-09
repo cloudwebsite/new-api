@@ -78,6 +78,36 @@ func ApplyModelMaskToPricing(pricing []model.Pricing, vendors []model.PricingVen
 	return maskedPricing, maskedVendors
 }
 
+// ApplyModelMaskToModelSquareOrder rewrites order lists built from real names so
+// they match the masked model_name values returned with pricing.
+func ApplyModelMaskToModelSquareOrder(order ModelSquareOrder) ModelSquareOrder {
+	if !operation_setting.IsModelMaskEnabled() {
+		return order
+	}
+	return ModelSquareOrder{
+		Recommended: maskModelSquareOrderNames(order.Recommended),
+		Requests:    maskModelSquareOrderNames(order.Requests),
+		Tokens:      maskModelSquareOrderNames(order.Tokens),
+	}
+}
+
+func maskModelSquareOrderNames(names []string) []string {
+	if len(names) == 0 {
+		return names
+	}
+	out := make([]string, 0, len(names))
+	seen := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		masked := MaskModelID(name)
+		if _, ok := seen[masked]; ok {
+			continue
+		}
+		seen[masked] = struct{}{}
+		out = append(out, masked)
+	}
+	return out
+}
+
 func init() {
 	// Mask user-facing log model names on read so the database keeps real names
 	// for admin search and settlement diagnostics.
@@ -133,6 +163,10 @@ func UnmaskModelID(name string) (string, bool) {
 	if !operation_setting.IsModelMaskEnabled() {
 		return name, false
 	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return name, false
+	}
 	rules := enabledModelMaskRules(operation_setting.ModelMaskScopeModelID)
 	// Reverse mapping: prefer longer replacements first.
 	type pair struct {
@@ -141,10 +175,11 @@ func UnmaskModelID(name string) (string, bool) {
 	}
 	pairs := make([]pair, 0, len(rules))
 	for _, rule := range rules {
-		if strings.TrimSpace(rule.Replace) == "" {
+		replace := strings.TrimSpace(rule.Replace)
+		if replace == "" {
 			continue
 		}
-		pairs = append(pairs, pair{from: rule.Replace, to: rule.Keyword})
+		pairs = append(pairs, pair{from: replace, to: rule.Keyword})
 	}
 	sort.SliceStable(pairs, func(i, j int) bool {
 		if len(pairs[i].from) != len(pairs[j].from) {
@@ -157,6 +192,23 @@ func UnmaskModelID(name string) (string, bool) {
 		if changed {
 			return next, true
 		}
+	}
+	return name, false
+}
+
+// ResolveInboundModelID maps a client-facing masked model id back to the
+// channel/ability name before routing. rejected means the client sent a real
+// keyword that must look like an unknown model while masking is on.
+func ResolveInboundModelID(name string) (resolved string, rejected bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return name, false
+	}
+	if IsMaskedKeywordModel(name) {
+		return name, true
+	}
+	if realName, ok := UnmaskModelID(name); ok {
+		return realName, false
 	}
 	return name, false
 }

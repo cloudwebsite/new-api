@@ -275,6 +275,20 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	if modelName == "" {
 		return newResponsesWSInvalidRequestError(errors.New("model is required"))
 	}
+	resolved, rejected := service.ResolveInboundModelID(modelName)
+	if rejected {
+		return types.NewErrorWithStatusCode(
+			errors.New(i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
+				"Group": common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup),
+				"Model": "requested",
+			})),
+			types.ErrorCodeModelNotFound,
+			http.StatusServiceUnavailable,
+			types.ErrOptionWithSkipRetry(),
+		)
+	}
+	modelName = resolved
+	create.Request.Model = modelName
 	if s.lockedModel != "" && modelName != s.lockedModel {
 		return newResponsesWSInvalidRequestError(fmt.Errorf("responses websocket connection is locked to model %q", s.lockedModel))
 	}

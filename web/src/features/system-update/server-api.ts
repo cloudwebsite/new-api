@@ -28,6 +28,8 @@ export type SelfUpdateStatus = {
   progress_percent: number
   error_message: string
   supervisor_kind: string
+  source_mode?: string
+  source?: string
   has_update: boolean
   notes: string
   latest_version: string
@@ -38,6 +40,12 @@ export type SelfUpdateStatus = {
   update_ready?: boolean
   update_hint?: string
   rollback_ready?: boolean
+}
+
+export type SelfUpdateSourceConfig = {
+  mode: 'auto' | 'github' | 'accel'
+  accelerators: string[]
+  supervisor: 'auto' | 'systemd' | 'supervisord' | 'pm2' | 'none'
 }
 
 export type SelfUpdateCheckResult = {
@@ -61,6 +69,18 @@ export function fetchSelfUpdateStatus(config?: AxiosRequestConfig) {
       ...config,
       meta: { errorToast: false },
     })
+  )
+}
+
+export function fetchSelfUpdateSource() {
+  return unwrapData<SelfUpdateSourceConfig>(
+    api.get('/api/system/update/source')
+  )
+}
+
+export function updateSelfUpdateSource(config: SelfUpdateSourceConfig) {
+  return unwrapData<SelfUpdateSourceConfig>(
+    api.put('/api/system/update/source', config)
   )
 }
 

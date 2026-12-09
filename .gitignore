@@ -27,6 +27,9 @@ tiktoken_cache
 .claude
 .cursor
 
+# 本地运维/方案文档，不进远端
+dev-docs/
+
 electron/node_modules
 electron/dist
 /data/

@@ -3,6 +3,7 @@ package service
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +45,10 @@ func TestUnmaskModelIDRoundTrip(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "gpt-4o", real)
 
+	real, ok = UnmaskModelID("m-02")
+	require.True(t, ok)
+	assert.Equal(t, "gpt-4o-mini", real)
+
 	real, ok = UnmaskModelID("m-01-2024-08-06")
 	require.True(t, ok)
 	assert.Equal(t, "gpt-4o-2024-08-06", real)
@@ -54,6 +59,13 @@ func TestUnmaskModelIDRoundTrip(t *testing.T) {
 
 	_, ok = UnmaskModelID("qwen-max")
 	assert.False(t, ok)
+
+	resolved, rejected := ResolveInboundModelID("m-02")
+	assert.False(t, rejected)
+	assert.Equal(t, "gpt-4o-mini", resolved)
+
+	_, rejected = ResolveInboundModelID("gpt-4o-mini")
+	assert.True(t, rejected)
 }
 
 func TestIsMaskedKeywordModel(t *testing.T) {
@@ -95,4 +107,48 @@ func TestRewriteResponseModelJSON(t *testing.T) {
 
 	out = RewriteResponseModelJSON([]byte(`{"id":"1","choices":[]}`), "gpt-4o")
 	assert.JSONEq(t, `{"id":"1","choices":[],"model":"m-01"}`, string(out))
+}
+
+func TestApplyModelMaskToModelSquareOrder(t *testing.T) {
+	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+
+	order := ApplyModelMaskToModelSquareOrder(ModelSquareOrder{
+		Recommended: []string{"gpt-4o", "qwen-max", "gpt-4o-mini"},
+		Requests:    []string{"gpt-4o", "gpt-4o"},
+		Tokens:      []string{},
+	})
+	assert.Equal(t, []string{"m-01", "qwen-max", "m-02"}, order.Recommended)
+	assert.Equal(t, []string{"m-01"}, order.Requests)
+	assert.Empty(t, order.Tokens)
+
+	withModelMaskEnabled(t, false, operation_setting.DefaultModelMaskRules())
+	passthrough := ApplyModelMaskToModelSquareOrder(ModelSquareOrder{
+		Recommended: []string{"gpt-4o"},
+	})
+	assert.Equal(t, []string{"gpt-4o"}, passthrough.Recommended)
+}
+
+func TestApplyModelMaskToPricing(t *testing.T) {
+	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+
+	pricing, vendors := ApplyModelMaskToPricing(
+		[]model.Pricing{
+			{ModelName: "gpt-4o", Description: "OpenAI flagship", VendorID: 1, Icon: "OpenAI"},
+			{ModelName: "qwen-max", VendorID: 2},
+		},
+		[]model.PricingVendor{
+			{ID: 1, Name: "OpenAI", Icon: "OpenAI"},
+			{ID: 2, Name: "Qwen"},
+			{ID: -1012, Name: "OpenAI"},
+		},
+	)
+	require.Len(t, pricing, 2)
+	assert.Equal(t, "m-01", pricing[0].ModelName)
+	assert.Equal(t, "Studio flagship", pricing[0].Description)
+	assert.Equal(t, "", pricing[0].Icon)
+	assert.Equal(t, "qwen-max", pricing[1].ModelName)
+	require.Len(t, vendors, 2)
+	assert.Equal(t, "Studio", vendors[0].Name)
+	assert.Equal(t, "", vendors[0].Icon)
+	assert.Equal(t, "Qwen", vendors[1].Name)
 }

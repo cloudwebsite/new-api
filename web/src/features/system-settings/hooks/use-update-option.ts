@@ -72,6 +72,11 @@ export function useUpdateOption() {
           }
         }
 
+        // Model square / pricing reads masked names from /api/pricing.
+        if (variables.key.startsWith('model_mask_setting.')) {
+          queryClient.invalidateQueries({ queryKey: ['pricing'] })
+        }
+
         toast.success(i18next.t('Setting updated successfully'))
       } else {
         handleServerError(data, i18next.t('Failed to update setting'))

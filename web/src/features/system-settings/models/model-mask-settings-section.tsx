@@ -238,7 +238,7 @@ export function ModelMaskSettingsSection({
               </Label>
               <p className='text-muted-foreground text-xs'>
                 {t(
-                  'Replace non-domestic model and vendor keywords in user-facing lists, responses, and usage logs. Channel storage keeps the real names.'
+                  'Replace model and vendor keywords in user-facing lists, responses, and usage logs to support differentiated billing and make public price comparison harder. Channel storage keeps the real names.'
                 )}
               </p>
             </SettingsSwitchContent>

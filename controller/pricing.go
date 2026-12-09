@@ -43,7 +43,11 @@ func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	// Order against real names (manual pins + usage totals), then mask the
+	// returned names so they match the masked pricing rows.
+	order := service.BuildModelSquareOrder(pricing)
 	pricing, vendors := service.ApplyModelMaskToPricing(pricing, model.GetVendors())
+	order = service.ApplyModelMaskToModelSquareOrder(order)
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
@@ -65,7 +69,7 @@ func GetPricing(c *gin.Context) {
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"auto_groups":        service.GetUserAutoGroup(userGroup),
-		"model_order":        service.BuildModelSquareOrder(pricing),
+		"model_order":        order,
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
 	})
 }

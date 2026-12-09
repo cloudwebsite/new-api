@@ -362,6 +362,8 @@ func SetApiRouter(router *gin.Engine) {
 		selfUpdateRoute.Use(middleware.RootAuth())
 		{
 			selfUpdateRoute.GET("/status", controller.GetSelfUpdateStatus)
+			selfUpdateRoute.GET("/source", controller.GetSelfUpdateSource)
+			selfUpdateRoute.PUT("/source", controller.UpdateSelfUpdateSource)
 			selfUpdateRoute.POST("/check", controller.CheckSelfUpdate)
 			selfUpdateRoute.POST("/apply", controller.ApplySelfUpdate)
 			selfUpdateRoute.POST("/rollback", controller.RollbackSelfUpdate)

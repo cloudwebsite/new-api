@@ -26,7 +26,8 @@ type ModelMaskRule struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// ModelMaskSetting controls keyword masking for non-domestic models.
+// ModelMaskSetting controls keyword masking so user-facing names can differ
+// from real model/vendor identifiers (differentiated billing / harder price matching).
 type ModelMaskSetting struct {
 	Enabled    bool            `json:"enabled"`
 	RulesSaved bool            `json:"rules_saved"`
