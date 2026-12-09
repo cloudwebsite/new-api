@@ -84,6 +84,21 @@ export function compareSystemVersions(
   return 0
 }
 
+/** 在多个候选版本里取 semver 最大的一个（忽略无法解析的）。 */
+export function pickNewestSystemVersion(
+  ...candidates: Array<string | null | undefined>
+): string | undefined {
+  let newest: string | undefined
+  for (const candidate of candidates) {
+    const value = candidate?.trim()
+    if (!value || !parseSystemVersion(value)) continue
+    if (!newest || compareSystemVersions(value, newest) === 1) {
+      newest = value
+    }
+  }
+  return newest
+}
+
 const publishedReleaseSchema = systemReleaseSchema.extend({
   draft: z.boolean(),
 })

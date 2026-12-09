@@ -147,6 +147,15 @@ func TestApplyModelMaskToPricing(t *testing.T) {
 	assert.Equal(t, "Studio flagship", pricing[0].Description)
 	assert.Equal(t, "", pricing[0].Icon)
 	assert.Equal(t, "qwen-max", pricing[1].ModelName)
+
+	pricingWithLeak, _ := ApplyModelMaskToPricing(
+		[]model.Pricing{{ModelName: "gpt-4o-mini", Description: "OpenAI gpt-4o-mini chat", VendorID: 1}},
+		[]model.PricingVendor{{ID: 1, Name: "OpenAI"}},
+	)
+	require.Len(t, pricingWithLeak, 1)
+	assert.Equal(t, "m-02", pricingWithLeak[0].ModelName)
+	assert.Equal(t, "Studio m-02 chat", pricingWithLeak[0].Description)
+	assert.Equal(t, []string{"m-02", "qwen-max"}, ClientFacingModelNames([]string{"gpt-4o-mini", "qwen-max"}))
 	require.Len(t, vendors, 2)
 	assert.Equal(t, "Studio", vendors[0].Name)
 	assert.Equal(t, "", vendors[0].Icon)

@@ -46,7 +46,12 @@ const DEFAULT_CONFIG: SelfUpdateSourceConfig = {
   supervisor: 'auto',
 }
 
-export function UpdateSourceSection() {
+type UpdateSourceSectionProps = {
+  /** 嵌在「系统维护」内时不包 SettingsSection */
+  embedded?: boolean
+}
+
+export function UpdateSourceSection(props: UpdateSourceSectionProps = {}) {
   const { t } = useTranslation()
   const isRoot = useAuthStore(
     (state) => (state.auth.user?.role ?? 0) >= ROLE.SUPER_ADMIN
@@ -104,141 +109,147 @@ export function UpdateSourceSection() {
     }
   }
 
-  return (
-    <SettingsSection title={t('Update source')}>
-      {loading || !config ? (
-        <div className='text-muted-foreground flex items-center gap-2 text-sm'>
-          <Spinner data-icon='inline-start' aria-hidden='true' />
-          {t('Loading...')}
-        </div>
-      ) : (
-        <div className='space-y-6'>
-          <div className='space-y-3'>
-            <div className='text-sm font-medium'>{t('Source mode')}</div>
-            <p className='text-muted-foreground text-sm'>
-              {t(
-                'Auto probes GitHub first, then falls back to accelerated mirrors. Pin a mode when the network path is known.'
-              )}
-            </p>
-            <RadioGroup
-              value={config.mode}
-              onValueChange={(value) =>
-                setConfig({
-                  ...config,
-                  mode: value as SelfUpdateSourceConfig['mode'],
-                })
-              }
-              className='grid gap-3 sm:grid-cols-3'
-            >
-              <Label
-                className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
-                htmlFor='update-source-auto'
-              >
-                <RadioGroupItem value='auto' id='update-source-auto' />
-                {t('Auto')}
-              </Label>
-              <Label
-                className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
-                htmlFor='update-source-github'
-              >
-                <RadioGroupItem value='github' id='update-source-github' />
-                {t('GitHub direct')}
-              </Label>
-              <Label
-                className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
-                htmlFor='update-source-accel'
-              >
-                <RadioGroupItem value='accel' id='update-source-accel' />
-                {t('Accelerated mirror')}
-              </Label>
-            </RadioGroup>
-          </div>
-
-          {(config.mode === 'auto' || config.mode === 'accel') && (
-            <div className='space-y-3'>
-              <div className='text-sm font-medium'>
-                {t('Accelerated mirror list')}
-              </div>
-              <p className='text-muted-foreground text-sm'>
-                {t(
-                  'One URL per line. Auto mode tries GitHub first, then these mirrors in order.'
-                )}
-              </p>
-              <Textarea
-                value={accelsText}
-                onChange={(event) => setAccelsText(event.target.value)}
-                rows={4}
-                placeholder={'https://gh-proxy.com\nhttps://ghfast.top'}
-              />
-            </div>
-          )}
-
-          <div className='space-y-3'>
-            <div className='text-sm font-medium'>{t('Process manager')}</div>
-            <p className='text-muted-foreground text-sm'>
-              {t(
-                'Override when auto-detection is wrong. This decides how the process restarts after an update.'
-              )}
-            </p>
-            <RadioGroup
-              value={config.supervisor}
-              onValueChange={(value) =>
-                setConfig({
-                  ...config,
-                  supervisor: value as SelfUpdateSourceConfig['supervisor'],
-                })
-              }
-              className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'
-            >
-              <Label
-                className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
-                htmlFor='update-supervisor-auto'
-              >
-                <RadioGroupItem value='auto' id='update-supervisor-auto' />
-                {t('Auto detect')}
-              </Label>
-              <Label
-                className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
-                htmlFor='update-supervisor-systemd'
-              >
-                <RadioGroupItem
-                  value='systemd'
-                  id='update-supervisor-systemd'
-                />
-                systemd
-              </Label>
-              <Label
-                className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
-                htmlFor='update-supervisor-supervisord'
-              >
-                <RadioGroupItem
-                  value='supervisord'
-                  id='update-supervisor-supervisord'
-                />
-                supervisord
-              </Label>
-              <Label
-                className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
-                htmlFor='update-supervisor-none'
-              >
-                <RadioGroupItem value='none' id='update-supervisor-none' />
-                {t('Bare process')}
-              </Label>
-            </RadioGroup>
-          </div>
-
-          <Button type='button' disabled={saving} onClick={() => void save()}>
-            {saving ? (
-              <>
-                <Spinner data-icon='inline-start' aria-hidden='true' />
-                {t('Saving...')}
-              </>
-            ) : (
-              t('Save update source settings')
+  const body =
+    loading || !config ? (
+      <div className='text-muted-foreground flex items-center gap-2 text-sm'>
+        <Spinner data-icon='inline-start' aria-hidden='true' />
+        {t('Loading...')}
+      </div>
+    ) : (
+      <div className='space-y-6'>
+        {props.embedded && (
+          <div className='text-sm font-medium'>{t('Update source')}</div>
+        )}
+        <div className='space-y-3'>
+          <div className='text-sm font-medium'>{t('Source mode')}</div>
+          <p className='text-muted-foreground text-sm'>
+            {t(
+              'Auto probes GitHub first, then falls back to accelerated mirrors. Pin a mode when the network path is known.'
             )}
-          </Button>
+          </p>
+          <RadioGroup
+            value={config.mode}
+            onValueChange={(value) =>
+              setConfig({
+                ...config,
+                mode: value as SelfUpdateSourceConfig['mode'],
+              })
+            }
+            className='grid gap-3 sm:grid-cols-3'
+          >
+            <Label
+              className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
+              htmlFor='update-source-auto'
+            >
+              <RadioGroupItem value='auto' id='update-source-auto' />
+              {t('Auto')}
+            </Label>
+            <Label
+              className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
+              htmlFor='update-source-github'
+            >
+              <RadioGroupItem value='github' id='update-source-github' />
+              {t('GitHub direct')}
+            </Label>
+            <Label
+              className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
+              htmlFor='update-source-accel'
+            >
+              <RadioGroupItem value='accel' id='update-source-accel' />
+              {t('Accelerated mirror')}
+            </Label>
+          </RadioGroup>
         </div>
-      )}
-    </SettingsSection>
-  )
+
+        {(config.mode === 'auto' || config.mode === 'accel') && (
+          <div className='space-y-3'>
+            <div className='text-sm font-medium'>
+              {t('Accelerated mirror list')}
+            </div>
+            <p className='text-muted-foreground text-sm'>
+              {t(
+                'One URL per line. Auto mode tries GitHub first, then these mirrors in order.'
+              )}
+            </p>
+            <Textarea
+              value={accelsText}
+              onChange={(event) => setAccelsText(event.target.value)}
+              rows={4}
+              placeholder={'https://gh-proxy.com\nhttps://ghfast.top'}
+            />
+          </div>
+        )}
+
+        <div className='space-y-3'>
+          <div className='text-sm font-medium'>{t('Process manager')}</div>
+          <p className='text-muted-foreground text-sm'>
+            {t(
+              'Override when auto-detection is wrong. This decides how the process restarts after an update.'
+            )}
+          </p>
+          <RadioGroup
+            value={config.supervisor}
+            onValueChange={(value) =>
+              setConfig({
+                ...config,
+                supervisor: value as SelfUpdateSourceConfig['supervisor'],
+              })
+            }
+            className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'
+          >
+            <Label
+              className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
+              htmlFor='update-supervisor-auto'
+            >
+              <RadioGroupItem value='auto' id='update-supervisor-auto' />
+              {t('Auto detect')}
+            </Label>
+            <Label
+              className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
+              htmlFor='update-supervisor-systemd'
+            >
+              <RadioGroupItem
+                value='systemd'
+                id='update-supervisor-systemd'
+              />
+              systemd
+            </Label>
+            <Label
+              className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
+              htmlFor='update-supervisor-supervisord'
+            >
+              <RadioGroupItem
+                value='supervisord'
+                id='update-supervisor-supervisord'
+              />
+              supervisord
+            </Label>
+            <Label
+              className='flex cursor-pointer items-center gap-3 rounded-lg border p-3'
+              htmlFor='update-supervisor-none'
+            >
+              <RadioGroupItem value='none' id='update-supervisor-none' />
+              {t('Bare process')}
+            </Label>
+          </RadioGroup>
+        </div>
+
+        <Button type='button' disabled={saving} onClick={() => void save()}>
+          {saving ? (
+            <>
+              <Spinner data-icon='inline-start' aria-hidden='true' />
+              {t('Saving...')}
+            </>
+          ) : (
+            t('Save update source settings')
+          )}
+        </Button>
+      </div>
+    )
+
+  if (props.embedded) {
+    return <div className='space-y-4 border-t pt-6'>{body}</div>
+  }
+
+  return <SettingsSection title={t('Update source')}>{body}</SettingsSection>
 }

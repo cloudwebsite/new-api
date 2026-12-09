@@ -27,7 +27,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { formatTimestampToDate } from '@/lib/format'
 
-import { parseSystemVersion } from './releases'
+import {
+  compareSystemVersions,
+  parseSystemVersion,
+  pickNewestSystemVersion,
+} from './releases'
 import { UPDATE_PHASE_LABEL_KEYS } from './server-api'
 import { UpdateProgress } from './update-progress'
 import {
@@ -72,16 +76,19 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
     (release.prerelease ||
       (parseSystemVersion(release.tag_name)?.stage ?? 3) < 3)
   const canIgnore = release && (update.hasUpdate || update.comparison === null)
-  const latestVersion =
-    online.checkResult?.latest_version ||
-    serverStatus?.latest_version ||
+  // 多来源取 semver 最大，避免陈旧 serverStatus / localStorage 盖住真实最新版。
+  const latestVersion = pickNewestSystemVersion(
+    online.checkResult?.latest_version,
+    serverStatus?.latest_version,
     release?.tag_name
+  )
   const notes =
     online.checkResult?.notes || serverStatus?.notes || release?.body || ''
   const hasUpdate =
     online.checkResult?.has_update ??
-    serverStatus?.has_update ??
-    update.hasUpdate
+    (latestVersion && update.currentVersion
+      ? compareSystemVersions(update.currentVersion, latestVersion) === -1
+      : (serverStatus?.has_update ?? update.hasUpdate))
 
   let statusText = t('Updates have not been checked yet.')
   if (update.checking || online.checking) {

@@ -18,7 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, test } from 'vitest'
 
-import { compareSystemVersions, selectLatestRelease } from '../releases'
+import {
+  compareSystemVersions,
+  pickNewestSystemVersion,
+  selectLatestRelease,
+} from '../releases'
 
 describe('system release ordering', () => {
   test.each([
@@ -55,6 +59,14 @@ describe('system release ordering', () => {
       { tag_name: 'nightly', draft: false, prerelease: true },
     ]
     expect(selectLatestRelease(releases)?.tag_name).toBe('v1.0.0-rc.36')
+  })
+
+  test('pickNewestSystemVersion prefers the highest valid candidate', () => {
+    expect(
+      pickNewestSystemVersion('v1.0.0', 'v1.0.1', undefined, 'bad')
+    ).toBe('v1.0.1')
+    expect(pickNewestSystemVersion(null, '', 'v1.0.0')).toBe('v1.0.0')
+    expect(pickNewestSystemVersion()).toBeUndefined()
   })
 
   test('returns no release for an empty list or a list containing only drafts', () => {

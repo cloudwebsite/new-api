@@ -24,7 +24,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useStatus } from '@/hooks/use-status'
@@ -155,6 +155,18 @@ export function useSystemUpdate() {
       : version || undefined
   const release = query.data?.release ?? null
   const comparison = compareSystemVersions(currentVersion, release?.tag_name)
+  const clearedStaleTag = useRef<string | null>(null)
+  // 当前版本已高于本地缓存的「最新版」时，丢弃陈旧快照并强制重查（每个 tag 只清一次）。
+  useEffect(() => {
+    if (!isAdmin || !online || comparison !== 1 || !release) {
+      if (comparison !== 1) clearedStaleTag.current = null
+      return
+    }
+    if (clearedStaleTag.current === release.tag_name) return
+    clearedStaleTag.current = release.tag_name
+    useSystemUpdateStore.getState().setSnapshot(null)
+    void queryClient.invalidateQueries({ queryKey: SYSTEM_UPDATE_QUERY_KEY })
+  }, [comparison, isAdmin, online, queryClient, release])
   const hasUpdate = comparison === -1
   const isIgnored = useSyncExternalStore(subscribeSystemUpdatePreferences, () =>
     Boolean(

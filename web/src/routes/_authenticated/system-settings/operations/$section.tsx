@@ -36,6 +36,15 @@ export const Route = createFileRoute(
       })
     }
 
+    // 更新源已并入「系统维护」
+    if (params.section === 'update-source') {
+      throw redirect({
+        to: '/system-settings/operations/$section',
+        params: { section: 'update-checker' },
+        replace: true,
+      })
+    }
+
     const validSections = OPERATIONS_SECTION_IDS as unknown as string[]
     if (!validSections.includes(params.section)) {
       throw redirect({

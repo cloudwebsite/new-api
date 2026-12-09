@@ -185,7 +185,10 @@ export function ModelMaskSettingsSection({
         value: enabled,
       })
     }
-    if (rulesJson !== baseline.rulesJson || !baseline.rulesSaved) {
+    // Only persist rules when the table actually changed. Saving enable alone
+    // must not write rules=[] + rules_saved=true and replace server defaults.
+    const rulesChanged = rulesJson !== baseline.rulesJson
+    if (rulesChanged) {
       await updateOption.mutateAsync({
         key: 'model_mask_setting.rules',
         value: rulesJson,
@@ -196,10 +199,11 @@ export function ModelMaskSettingsSection({
       })
     }
     setRules(normalized)
-    setRulesSaved(true)
+    const nextRulesSaved = rulesChanged ? true : rulesSaved
+    setRulesSaved(nextRulesSaved)
     setBaseline({
       enabled,
-      rulesSaved: true,
+      rulesSaved: nextRulesSaved,
       rulesJson,
     })
   }

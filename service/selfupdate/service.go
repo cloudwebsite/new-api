@@ -316,6 +316,13 @@ func (s *Service) Rollback(_ context.Context) error {
 
 func (s *Service) Snapshot() Status {
 	s.mu.Lock()
+	// 上次检查的 latest 若已落后于当前二进制，清掉陈旧缓存，避免界面显示更低的「最新版」。
+	if s.st.LatestVersion != "" && CompareSemver(common.Version, s.st.LatestVersion) > 0 {
+		s.st.LatestVersion = ""
+		s.st.HasUpdate = false
+	} else if s.st.LatestVersion != "" {
+		s.st.HasUpdate = HasUpdate(s.st.LatestVersion, common.Version)
+	}
 	st := s.st
 	busy := s.busy
 	s.mu.Unlock()

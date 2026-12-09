@@ -39,6 +39,18 @@ func RewriteResponseModelJSONString(data string, realOriginModel string) string 
 	return string(RewriteResponseModelJSON([]byte(data), realOriginModel))
 }
 
+// ClientFacingModelNames rewrites a model-id list for end-user / token APIs.
+func ClientFacingModelNames(names []string) []string {
+	if !operation_setting.IsModelMaskEnabled() || len(names) == 0 {
+		return names
+	}
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = MaskModelID(name)
+	}
+	return out
+}
+
 // ApplyModelMaskToPricing returns user-facing copies of pricing rows and vendors.
 func ApplyModelMaskToPricing(pricing []model.Pricing, vendors []model.PricingVendor) ([]model.Pricing, []model.PricingVendor) {
 	if !operation_setting.IsModelMaskEnabled() {
@@ -48,8 +60,10 @@ func ApplyModelMaskToPricing(pricing []model.Pricing, vendors []model.PricingVen
 	usedVendorIDs := make(map[int]struct{}, len(pricing))
 	for i, item := range pricing {
 		item.ModelName = MaskModelID(item.ModelName)
-		item.Description = MaskVendorText(item.Description)
-		item.Tags = MaskVendorText(item.Tags)
+		// Descriptions/tags often embed real model ids; mask those keywords too
+		// so /api/pricing does not leak names after ModelName is rewritten.
+		item.Description = MaskVendorText(MaskModelKeywordsInText(item.Description))
+		item.Tags = MaskVendorText(MaskModelKeywordsInText(item.Tags))
 		item.Icon = MaskIconKey(item.Icon)
 		item.OwnerBy = MaskVendorText(item.OwnerBy)
 		if item.VendorID == -1012 {
@@ -68,7 +82,7 @@ func ApplyModelMaskToPricing(pricing []model.Pricing, vendors []model.PricingVen
 			continue
 		}
 		vendor.Name = MaskVendorText(vendor.Name)
-		vendor.Description = MaskVendorText(vendor.Description)
+		vendor.Description = MaskVendorText(MaskModelKeywordsInText(vendor.Description))
 		vendor.Icon = MaskIconKey(vendor.Icon)
 		if strings.TrimSpace(vendor.Name) == "" {
 			continue
@@ -155,6 +169,16 @@ func MaskModelID(name string) string {
 		return name
 	}
 	return applyModelIDRules(name, enabledModelMaskRules(operation_setting.ModelMaskScopeModelID), false)
+}
+
+// MaskModelKeywordsInText replaces model-id keywords inside free-form text
+// (descriptions, tags). Uses the same rules as MaskModelID but substring-style
+// so spaces/punctuation around a keyword still match.
+func MaskModelKeywordsInText(text string) string {
+	if !operation_setting.IsModelMaskEnabled() || text == "" {
+		return text
+	}
+	return applySubstringRulesOnce(text, enabledModelMaskRules(operation_setting.ModelMaskScopeModelID))
 }
 
 // UnmaskModelID reverses model-id replacement for routing. Returns the real name

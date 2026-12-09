@@ -674,6 +674,128 @@ func TestListModelsTokenLimitUsesResolvedCustomAutoGroups(t *testing.T) {
 	require.Empty(t, anthropicResponse.LastID)
 }
 
+func withModelMaskEnabled(t *testing.T, enabled bool, rules []operation_setting.ModelMaskRule) {
+	t.Helper()
+	setting := operation_setting.GetModelMaskSetting()
+	prevEnabled := setting.Enabled
+	prevSaved := setting.RulesSaved
+	prevRules := append([]operation_setting.ModelMaskRule(nil), setting.Rules...)
+	setting.Enabled = enabled
+	setting.RulesSaved = true
+	setting.Rules = rules
+	t.Cleanup(func() {
+		setting.Enabled = prevEnabled
+		setting.RulesSaved = prevSaved
+		setting.Rules = prevRules
+	})
+}
+
+func TestClientFacingModelListsApplyMask(t *testing.T) {
+	withSelfUseModeEnabled(t)
+	withModelMaskEnabled(t, true, operation_setting.DefaultModelMaskRules())
+
+	originalGroups := setting.UserUsableGroups2JSONString()
+	originalRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalRatios))
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
+
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.Create(&model.User{
+		Id:       2010,
+		Username: "mask-list-user",
+		Password: "password",
+		Group:    "default",
+		Status:   common.UserStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&model.Vendor{
+		Id:   1,
+		Name: "OpenAI",
+	}).Error)
+	require.NoError(t, db.Create(&model.Model{
+		ModelName:   "gpt-4o-mini",
+		Description: "OpenAI gpt-4o-mini chat",
+		VendorID:    1,
+		Status:      1,
+	}).Error)
+	require.NoError(t, db.Create(&model.Ability{
+		Group:     "default",
+		Model:     "gpt-4o-mini",
+		ChannelId: 1,
+		Enabled:   true,
+	}).Error)
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+
+	pricing := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", "default"))
+	require.Contains(t, pricing, "m-02")
+	assert.NotContains(t, pricing, "gpt-4o-mini")
+	assert.Equal(t, "Studio m-02 chat", pricing["m-02"].Description)
+	vendors := pricingByVendorID(modelSquareDataVendors(t))
+	require.Contains(t, vendors, pricing["m-02"].VendorID)
+	assert.Equal(t, "Studio", vendors[pricing["m-02"].VendorID].Name)
+
+	openaiRecorder := httptest.NewRecorder()
+	openaiCtx, _ := gin.CreateTestContext(openaiRecorder)
+	openaiCtx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	common.SetContextKey(openaiCtx, constant.ContextKeyUserGroup, "default")
+	ListModels(openaiCtx, constant.ChannelTypeOpenAI)
+	openaiIDs := decodeListModelsResponse(t, openaiRecorder)
+	require.Contains(t, openaiIDs, "m-02")
+	assert.NotContains(t, openaiIDs, "gpt-4o-mini")
+
+	geminiRecorder := httptest.NewRecorder()
+	geminiCtx, _ := gin.CreateTestContext(geminiRecorder)
+	geminiCtx.Request = httptest.NewRequest(http.MethodGet, "/v1beta/models", nil)
+	common.SetContextKey(geminiCtx, constant.ContextKeyUserGroup, "default")
+	ListModels(geminiCtx, constant.ChannelTypeGemini)
+	var geminiPayload struct {
+		Models []dto.GeminiModel `json:"models"`
+	}
+	require.NoError(t, common.Unmarshal(geminiRecorder.Body.Bytes(), &geminiPayload))
+	geminiNames := make([]string, 0, len(geminiPayload.Models))
+	for _, item := range geminiPayload.Models {
+		geminiNames = append(geminiNames, fmt.Sprint(item.Name))
+	}
+	assert.Contains(t, geminiNames, "m-02")
+	assert.NotContains(t, geminiNames, "gpt-4o-mini")
+
+	userRecorder := httptest.NewRecorder()
+	userCtx, _ := gin.CreateTestContext(userRecorder)
+	userCtx.Request = httptest.NewRequest(http.MethodGet, "/api/user/models", nil)
+	userCtx.Set("id", 2010)
+	GetUserModels(userCtx)
+	assert.Equal(t, []string{"m-02"}, decodeUserModelsResponse(t, userRecorder))
+}
+
+func pricingByVendorID(vendors []model.PricingVendor) map[int]model.PricingVendor {
+	byID := make(map[int]model.PricingVendor, len(vendors))
+	for _, vendor := range vendors {
+		byID[vendor.ID] = vendor
+	}
+	return byID
+}
+
+func modelSquareDataVendors(t *testing.T) []model.PricingVendor {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	GetPricing(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var response struct {
+		Success bool                  `json:"success"`
+		Vendors []model.PricingVendor `json:"vendors"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.True(t, response.Success)
+	return response.Vendors
+}
+
 func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Log{}, &model.AuditLog{}, &model.UserSession{}, &model.TwoFA{}, &model.PasskeyCredential{}))
