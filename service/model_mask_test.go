@@ -205,3 +205,21 @@ func TestApplyModelMaskToPricingKeepsVendorWhenNameCleared(t *testing.T) {
 	assert.Equal(t, 1, vendors[0].ID)
 	assert.Equal(t, "", vendors[0].Name)
 }
+
+func TestApplyModelMaskToPricingKeepsDisplayVendorAlias(t *testing.T) {
+	withModelMaskEnabled(t, true, []operation_setting.ModelMaskRule{
+		{Keyword: "OpenAI", Replace: "OI", Scope: operation_setting.ModelMaskScopeVendorText, Enabled: true},
+		{Keyword: "openai", Replace: "", Scope: operation_setting.ModelMaskScopeIcon, Enabled: true},
+	})
+
+	pricing, vendors := ApplyModelMaskToPricing(
+		[]model.Pricing{{ModelName: "gpt-4o", VendorID: -1012}},
+		[]model.PricingVendor{{ID: -1012, Name: "OpenAI", Icon: "OpenAI"}},
+	)
+	require.Len(t, pricing, 1)
+	assert.Equal(t, -1012, pricing[0].VendorID)
+	require.Len(t, vendors, 1)
+	assert.Equal(t, -1012, vendors[0].ID)
+	assert.Equal(t, "OI", vendors[0].Name)
+	assert.Equal(t, "", vendors[0].Icon)
+}

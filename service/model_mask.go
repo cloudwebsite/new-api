@@ -51,34 +51,30 @@ func ClientFacingModelNames(names []string) []string {
 	return out
 }
 
-// ApplyModelMaskToPricing returns user-facing copies of pricing rows and vendors.
-func ApplyModelMaskToPricing(pricing []model.Pricing, vendors []model.PricingVendor) ([]model.Pricing, []model.PricingVendor) {
-	if !operation_setting.IsModelMaskEnabled() {
-		return pricing, vendors
-	}
-	maskedPricing := make([]model.Pricing, len(pricing))
-	usedVendorIDs := make(map[int]struct{}, len(pricing))
-	for i, item := range pricing {
-		item.ModelName = MaskModelID(item.ModelName)
-		// Descriptions/tags often embed real model ids; mask those keywords too
-		// so /api/pricing does not leak names after ModelName is rewritten.
-		item.Description = MaskVendorText(MaskModelKeywordsInText(item.Description))
-		item.Tags = MaskVendorText(MaskModelKeywordsInText(item.Tags))
-		item.Icon = MaskIconKey(item.Icon)
-		item.OwnerBy = MaskVendorText(item.OwnerBy)
-		if item.VendorID == -1012 {
-			item.VendorID = 0
-		} else if item.VendorID != 0 {
-			usedVendorIDs[item.VendorID] = struct{}{}
+	// ApplyModelMaskToPricing 返回面向用户的定价行与厂商副本。
+	// 负 ID 展示厂商（如默认 OpenAI=-1012）也走文案替换，不能再直接丢弃，
+	// 否则「OpenAI→OI」这类别名无法出现在 /api/pricing 的 vendors 里。
+	func ApplyModelMaskToPricing(pricing []model.Pricing, vendors []model.PricingVendor) ([]model.Pricing, []model.PricingVendor) {
+		if !operation_setting.IsModelMaskEnabled() {
+			return pricing, vendors
 		}
-		maskedPricing[i] = item
-	}
+		maskedPricing := make([]model.Pricing, len(pricing))
+		usedVendorIDs := make(map[int]struct{}, len(pricing))
+		for i, item := range pricing {
+			item.ModelName = MaskModelID(item.ModelName)
+			// 描述/标签常嵌真实模型 id；伪装后避免 /api/pricing 继续泄露原名。
+			item.Description = MaskVendorText(MaskModelKeywordsInText(item.Description))
+			item.Tags = MaskVendorText(MaskModelKeywordsInText(item.Tags))
+			item.Icon = MaskIconKey(item.Icon)
+			item.OwnerBy = MaskVendorText(item.OwnerBy)
+			if item.VendorID != 0 {
+				usedVendorIDs[item.VendorID] = struct{}{}
+			}
+			maskedPricing[i] = item
+		}
 		maskedVendors := make([]model.PricingVendor, 0, len(vendors))
 		keptVendorIDs := make(map[int]struct{}, len(vendors))
 		for _, vendor := range vendors {
-			if vendor.ID == -1012 {
-				continue
-			}
 			if _, ok := usedVendorIDs[vendor.ID]; !ok {
 				continue
 			}
