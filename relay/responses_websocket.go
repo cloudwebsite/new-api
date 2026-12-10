@@ -275,6 +275,18 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	if modelName == "" {
 		return newResponsesWSInvalidRequestError(errors.New("model is required"))
 	}
+	clientFacing := strings.TrimSpace(modelName)
+	common.SetContextKey(c, appconstant.ContextKeyClientFacingModel, clientFacing)
+	if common.GetContextKeyBool(c, appconstant.ContextKeyTokenGroupLimitEnabled) {
+		if _, isAlias := service.UnmaskModelID(clientFacing); isAlias {
+			return types.NewErrorWithStatusCode(
+				fmt.Errorf("token is not allowed to use display alias %s", clientFacing),
+				types.ErrorCodeAccessDenied,
+				http.StatusForbidden,
+				types.ErrOptionWithSkipRetry(),
+			)
+		}
+	}
 	resolved, rejected := service.ResolveInboundModelID(modelName)
 	if rejected {
 		return types.NewErrorWithStatusCode(
@@ -1092,16 +1104,6 @@ func checkResponsesWSModelAccess(c *gin.Context, modelName string) *types.NewAPI
 			return types.NewErrorWithStatusCode(fmt.Errorf("token is not allowed to use model %s", modelName), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
 	}
-		if common.GetContextKeyBool(c, appconstant.ContextKeyTokenGroupLimitEnabled) {
-			raw, ok := common.GetContextKey(c, appconstant.ContextKeyTokenGroupLimit)
-			if !ok {
-				return types.NewErrorWithStatusCode(errors.New("token has no model access"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
-			}
-			tokenGroupLimit, _ := raw.(map[string]bool)
-			if !middleware.TokenGroupLimitAllows(tokenGroupLimit, modelName) {
-				return types.NewErrorWithStatusCode(fmt.Errorf("token is not allowed to use the channel group of model %s", modelName), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
-			}
-		}
 	return nil
 }
 

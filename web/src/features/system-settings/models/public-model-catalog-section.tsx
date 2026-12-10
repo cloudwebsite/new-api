@@ -16,11 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
-import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -36,129 +34,53 @@ type PublicModelCatalogSectionProps = {
   groupRatioJson?: string
 }
 
-function parseGroupNames(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw || '[]') as unknown
-    if (!Array.isArray(parsed)) return []
-    const seen = new Set<string>()
-    const names: string[] = []
-    for (const item of parsed) {
-      if (typeof item !== 'string') continue
-      const name = item.trim()
-      if (!name || name === 'auto' || seen.has(name)) continue
-      seen.add(name)
-      names.push(name)
-    }
-    return names
-  } catch {
-    return []
-  }
-}
-
-function parseGroupRatioNames(raw: string | undefined): string[] {
-  try {
-    const parsed = JSON.parse(raw || '{}') as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return []
-    }
-    return Object.keys(parsed as Record<string, unknown>)
-      .map((name) => name.trim())
-      .filter((name) => name && name !== 'auto')
-      .sort((a, b) => a.localeCompare(b))
-  } catch {
-    return []
-  }
-}
-
 export function PublicModelCatalogSection({
   defaultValues,
-  groupRatioJson,
 }: PublicModelCatalogSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
   const [enabled, setEnabled] = useState(
     defaultValues['public_model_catalog.enabled']
   )
-  const [groupNames, setGroupNames] = useState(() =>
-    parseGroupNames(defaultValues['public_model_catalog.group_names'])
+  const [baselineEnabled, setBaselineEnabled] = useState(
+    defaultValues['public_model_catalog.enabled']
   )
-  const [baseline, setBaseline] = useState(() => ({
-    enabled: defaultValues['public_model_catalog.enabled'],
-    groupNamesJson: JSON.stringify(
-      parseGroupNames(defaultValues['public_model_catalog.group_names']).sort(
-        (a, b) => a.localeCompare(b)
-      )
-    ),
-  }))
 
   useEffect(() => {
-    const nextNames = parseGroupNames(
-      defaultValues['public_model_catalog.group_names']
-    )
     setEnabled(defaultValues['public_model_catalog.enabled'])
-    setGroupNames(nextNames)
-    setBaseline({
-      enabled: defaultValues['public_model_catalog.enabled'],
-      groupNamesJson: JSON.stringify(
-        [...nextNames].sort((a, b) => a.localeCompare(b))
-      ),
-    })
+    setBaselineEnabled(defaultValues['public_model_catalog.enabled'])
   }, [defaultValues])
 
-  const groupOptions = useMemo(() => {
-    const fromRatio = parseGroupRatioNames(groupRatioJson)
-    const selected = new Set(groupNames)
-    const merged = new Set([...fromRatio, ...selected])
-    return [...merged]
-      .sort((a, b) => a.localeCompare(b))
-      .map((name) => ({
-        label: name,
-        value: name,
-      }))
-  }, [groupNames, groupRatioJson])
-
-  const currentGroupNamesJson = JSON.stringify(
-    [...groupNames].sort((a, b) => a.localeCompare(b))
-  )
-  const isDirty =
-    enabled !== baseline.enabled ||
-    currentGroupNamesJson !== baseline.groupNamesJson
+  const isDirty = enabled !== baselineEnabled
 
   const onSave = async () => {
-    if (enabled && groupNames.length === 0) {
-      toast.warning(
-        t(
-          'Public catalog is on with an empty channel group whitelist: anonymous /api/pricing will return no models.'
-        )
-      )
+    if (enabled !== baselineEnabled) {
+      await updateOption.mutateAsync({
+        key: 'public_model_catalog.enabled',
+        value: enabled,
+      })
+      setBaselineEnabled(enabled)
     }
-    const ops: Array<{ key: string; value: string | boolean }> = []
-    if (enabled !== baseline.enabled) {
-      ops.push({ key: 'public_model_catalog.enabled', value: enabled })
-    }
-    if (currentGroupNamesJson !== baseline.groupNamesJson) {
-      ops.push({
+    // group_names 已废弃：保存时清空残留白名单，避免旧配置误导运维。
+    if (defaultValues['public_model_catalog.group_names'] !== '[]') {
+      await updateOption.mutateAsync({
         key: 'public_model_catalog.group_names',
-        value: JSON.stringify(groupNames),
+        value: '[]',
       })
     }
-    for (const op of ops) {
-      await updateOption.mutateAsync(op)
-    }
-    setBaseline({ enabled, groupNamesJson: currentGroupNamesJson })
   }
 
   return (
-    <SettingsSection title={t('Guest Model Catalog')}>
+    <SettingsSection title={t('Public Model Catalog')}>
       <div className='flex flex-col gap-4'>
         <div className='flex items-center justify-between gap-4'>
           <div className='space-y-1'>
             <Label htmlFor='public-model-catalog-enabled'>
-              {t('Enable guest channel group whitelist')}
+              {t('Enable public catalog (channel-group-limit off view)')}
             </Label>
             <p className='text-muted-foreground text-sm'>
               {t(
-                'When enabled, anonymous /api/pricing only shows models from the selected channel groups. Logged-in users are unaffected.'
+                'Public catalog matches the view when channel group limits are off: models with extra vendors show only the extra card. This is not tied to whether an API key is present.'
               )}
             </p>
           </div>
@@ -169,28 +91,13 @@ export function PublicModelCatalogSection({
           />
         </div>
 
-        <div className='space-y-2'>
-          <Label>{t('Allowed channel groups for guests')}</Label>
-          <MultiSelect
-            options={groupOptions}
-            selected={groupNames}
-            onChange={setGroupNames}
-            placeholder={t('Select channel groups')}
-          />
-          <p className='text-muted-foreground text-sm'>
-            {t(
-              'Empty whitelist with the switch on returns an empty pricing catalog.'
-            )}
-          </p>
-        </div>
-
         <div className='flex justify-end'>
           <Button
             type='button'
             disabled={!isDirty || updateOption.isPending}
             onClick={() => void onSave()}
           >
-            {t('Save guest catalog')}
+            {t('Save public catalog')}
           </Button>
         </div>
       </div>

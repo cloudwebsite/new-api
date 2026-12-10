@@ -24,6 +24,8 @@ type ExtraDisplayContribution struct {
 	ChannelID   int
 	ChannelName string
 	VendorID    int
+	// Groups are the channel's routing/billing groups (for token group-limit scoping).
+	Groups []string
 	// RealNames are selected models still present on the channel.
 	RealNames []string
 	// Aliases maps real -> display for differing rows only.
@@ -85,7 +87,7 @@ func CollectExtraDisplayContributions() ([]ExtraDisplayContribution, error) {
 		return nil, nil
 	}
 	var channels []Channel
-	err := DB.Select("id", "name", "models", "settings", "status").
+	err := DB.Select("id", "name", "models", "settings", "status", "group").
 		Where("status = ?", common.ChannelStatusEnabled).
 		Find(&channels).Error
 	if err != nil {
@@ -114,7 +116,7 @@ func parseChannelOtherSettingsNoWrite(channel *Channel) dto.ChannelOtherSettings
 }
 
 func normalizeExtraDisplayContribution(channel *Channel, settings dto.ChannelOtherSettings) (ExtraDisplayContribution, bool) {
-	if channel == nil || settings.ExtraDisplayVendorID <= 0 || len(settings.ExtraDisplayModelNames) == 0 {
+	if channel == nil || settings.ExtraDisplayVendorID == 0 || len(settings.ExtraDisplayModelNames) == 0 {
 		return ExtraDisplayContribution{}, false
 	}
 	modelSet := make(map[string]struct{})
@@ -159,18 +161,111 @@ func normalizeExtraDisplayContribution(channel *Channel, settings dto.ChannelOth
 		ChannelID:   channel.Id,
 		ChannelName: channel.Name,
 		VendorID:    settings.ExtraDisplayVendorID,
+		Groups:      channel.GetGroups(),
 		RealNames:   reals,
 		Aliases:     aliases,
 	}, true
 }
 
+// FilterExtraDisplayContributionsByGroups keeps contributions whose channel
+// belongs to at least one allowed group. Empty allowed → empty result.
+func FilterExtraDisplayContributionsByGroups(contributions []ExtraDisplayContribution, allowed map[string]bool) []ExtraDisplayContribution {
+	if len(contributions) == 0 || len(allowed) == 0 {
+		return nil
+	}
+	out := make([]ExtraDisplayContribution, 0, len(contributions))
+	for _, contrib := range contributions {
+		keep := false
+		for _, group := range contrib.Groups {
+			if allowed[group] {
+				keep = true
+				break
+			}
+		}
+		if keep {
+			out = append(out, contrib)
+		}
+	}
+	return out
+}
+
+func extraVendorsByRealName(contributions []ExtraDisplayContribution) map[string]map[int]struct{} {
+	out := make(map[string]map[int]struct{})
+	for _, contrib := range contributions {
+		for _, real := range contrib.RealNames {
+			real = strings.TrimSpace(real)
+			if real == "" {
+				continue
+			}
+			set := out[real]
+			if set == nil {
+				set = make(map[int]struct{})
+				out[real] = set
+			}
+			set[contrib.VendorID] = struct{}{}
+		}
+	}
+	return out
+}
+
+// HidePrimaryPricingCardsForExtraDisplay drops primary-vendor cards for models
+// that have an extra-display contribution in scope. Extra-vendor cards are kept.
+func HidePrimaryPricingCardsForExtraDisplay(pricing []Pricing, contributions []ExtraDisplayContribution) []Pricing {
+	if len(pricing) == 0 || len(contributions) == 0 {
+		return pricing
+	}
+	extraVendorsByReal := extraVendorsByRealName(contributions)
+	if len(extraVendorsByReal) == 0 {
+		return pricing
+	}
+	out := make([]Pricing, 0, len(pricing))
+	for _, item := range pricing {
+		real := strings.TrimSpace(item.ModelName)
+		if resolved, ok := ResolveExtraDisplayAlias(real); ok {
+			real = resolved
+		}
+		vendors, hasExtra := extraVendorsByReal[real]
+		if !hasExtra {
+			out = append(out, item)
+			continue
+		}
+		if _, ok := vendors[item.VendorID]; ok {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// StripExtraDisplayPricingCards removes extra-vendor cards and alias-named rows,
+// leaving only primary-vendor real-name cards.
+func StripExtraDisplayPricingCards(pricing []Pricing, contributions []ExtraDisplayContribution) []Pricing {
+	if len(pricing) == 0 {
+		return pricing
+	}
+	extraVendorsByReal := extraVendorsByRealName(contributions)
+	out := make([]Pricing, 0, len(pricing))
+	for _, item := range pricing {
+		name := strings.TrimSpace(item.ModelName)
+		if _, isAlias := ResolveExtraDisplayAlias(name); isAlias {
+			continue
+		}
+		if vendors, ok := extraVendorsByReal[name]; ok {
+			if _, isExtra := vendors[item.VendorID]; isExtra {
+				continue
+			}
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 // NormalizeExtraDisplaySettings trims and drops invalid alias rows in place.
+// ExtraDisplayVendorID 可为库内正 ID，或广场内置负 ID；0 表示未配置。
 func NormalizeExtraDisplaySettings(settings *dto.ChannelOtherSettings, channelModels []string) {
 	if settings == nil {
 		return
 	}
-	if settings.ExtraDisplayVendorID <= 0 {
-		settings.ExtraDisplayVendorID = 0
+	if settings.ExtraDisplayVendorID == 0 {
 		settings.ExtraDisplayModelNames = nil
 		settings.ExtraDisplayAliases = nil
 		return
@@ -225,22 +320,29 @@ func NormalizeExtraDisplaySettings(settings *dto.ChannelOtherSettings, channelMo
 
 // ValidateExtraDisplaySettings checks §2 rules for the channel being saved.
 // excludeChannelID is the updating channel's id (0 when creating).
+// Vendor ID may be a saved vendors.id (>0) or a builtin display vendor (<0).
 func ValidateExtraDisplaySettings(settings dto.ChannelOtherSettings, channelModels []string, excludeChannelID int) error {
-	if settings.ExtraDisplayVendorID <= 0 && len(settings.ExtraDisplayModelNames) == 0 && len(settings.ExtraDisplayAliases) == 0 {
+	if settings.ExtraDisplayVendorID == 0 && len(settings.ExtraDisplayModelNames) == 0 && len(settings.ExtraDisplayAliases) == 0 {
 		return nil
 	}
-	if settings.ExtraDisplayVendorID <= 0 {
+	if settings.ExtraDisplayVendorID == 0 {
 		if len(settings.ExtraDisplayModelNames) > 0 || len(settings.ExtraDisplayAliases) > 0 {
 			return common.NewMessage("Extra display vendor is required when models are selected")
 		}
 		return nil
 	}
-	var vendorCount int64
-	if err := DB.Model(&Vendor{}).Where("id = ?", settings.ExtraDisplayVendorID).Count(&vendorCount).Error; err != nil {
-		return err
-	}
-	if vendorCount == 0 {
-		return common.NewMessage("Extra display vendor does not exist")
+	if settings.ExtraDisplayVendorID < 0 {
+		if _, ok := BuiltinDisplayVendorByID(settings.ExtraDisplayVendorID); !ok {
+			return common.NewMessage("Extra display vendor does not exist")
+		}
+	} else {
+		var vendorCount int64
+		if err := DB.Model(&Vendor{}).Where("id = ?", settings.ExtraDisplayVendorID).Count(&vendorCount).Error; err != nil {
+			return err
+		}
+		if vendorCount == 0 {
+			return common.NewMessage("Extra display vendor does not exist")
+		}
 	}
 	if len(settings.ExtraDisplayModelNames) > maxExtraDisplayModelNames {
 		return common.NewMessage("At most {{max}} models can be selected for extra display", map[string]any{"max": maxExtraDisplayModelNames})
@@ -409,7 +511,7 @@ func AppendExtraDisplayPricingCards(pricing []Pricing, vendors []PricingVendor, 
 			}
 			pricing = append(pricing, card)
 			if _, ok := vendorIDs[contrib.VendorID]; !ok {
-				if v, ok := vendorMap[contrib.VendorID]; ok && v != nil {
+				if v := ensureDisplayVendorInMap(contrib.VendorID, vendorMap); v != nil {
 					vendors = append(vendors, PricingVendor{
 						ID:          v.Id,
 						Name:        v.Name,

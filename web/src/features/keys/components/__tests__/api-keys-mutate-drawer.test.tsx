@@ -323,7 +323,6 @@ describe('API key expiry across editing sessions', () => {
         model_limits_enabled: false,
         model_limits: '',
         group_limits_enabled: false,
-        group_limits: '',
         allow_ips: '',
         allow_user_quota_query: true,
       }

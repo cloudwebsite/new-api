@@ -58,8 +58,13 @@ func TestClientFacingModelNamesAppendsAliases(t *testing.T) {
 	}})
 	t.Cleanup(func() { model.RebuildExtraDisplayAliasCache(nil) })
 
+	// 限制关：有别名的真实名不出现，只列别名。
 	names := ClientFacingModelNames([]string{"gpt-4o", "gpt-4o-mini"})
-	assert.Equal(t, []string{"gpt-4o", "gpt-4o-mini", "db-4o"}, names)
+	assert.Equal(t, []string{"db-4o", "gpt-4o-mini"}, names)
+
+	// 限制开：只列真实名。
+	stripped := ClientFacingModelNamesMode([]string{"gpt-4o", "gpt-4o-mini"}, true)
+	assert.Equal(t, []string{"gpt-4o", "gpt-4o-mini"}, stripped)
 }
 
 func TestApplyModelMaskToPricingNoOp(t *testing.T) {

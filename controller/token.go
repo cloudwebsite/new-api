@@ -362,7 +362,7 @@ func AddToken(c *gin.Context) {
 		ModelLimitsEnabled: token.ModelLimitsEnabled,
 		ModelLimits:        token.ModelLimits,
 		GroupLimitsEnabled: token.GroupLimitsEnabled,
-		GroupLimits:        token.GroupLimits,
+		GroupLimits:        "", // 渠道分组限制仅为开关，不再存分组白名单
 		AllowIps:           token.AllowIps,
 		Group:              token.Group,
 		CrossGroupRetry:    token.CrossGroupRetry,
@@ -461,7 +461,7 @@ func UpdateToken(c *gin.Context) {
 		cleanToken.ModelLimitsEnabled = token.ModelLimitsEnabled
 		cleanToken.ModelLimits = token.ModelLimits
 		cleanToken.GroupLimitsEnabled = token.GroupLimitsEnabled
-		cleanToken.GroupLimits = token.GroupLimits
+		cleanToken.GroupLimits = "" // 渠道分组限制仅为开关，不再存分组白名单
 		cleanToken.AllowIps = token.AllowIps
 		if request.AllowUserQuotaQuery != nil {
 			cleanToken.AllowUserQuotaQuery = *request.AllowUserQuotaQuery
@@ -568,30 +568,30 @@ func ListTokenModels(c *gin.Context) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	groupLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
-	var groupLimitModels map[string]bool
-	if groupLimitEnable {
-		s, ok := common.GetContextKey(c, constant.ContextKeyTokenGroupLimit)
-		var tokenGroupLimit map[string]bool
-		if ok {
-			tokenGroupLimit, _ = s.(map[string]bool)
+	groupLimitOn := common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
+	ownerGroups := groups.ownerGroups
+	if groupLimitOn {
+		usable := service.GetUserUsableGroups(groups.userGroup)
+		expanded := make([]string, 0, len(usable))
+		for name := range usable {
+			name = strings.TrimSpace(name)
+			if name == "" || name == "auto" {
+				continue
+			}
+			expanded = append(expanded, name)
 		}
-		if tokenGroupLimit == nil {
-			tokenGroupLimit = map[string]bool{}
+		if len(expanded) > 0 {
+			ownerGroups = expanded
 		}
-		groupLimitModels = middleware.BuildTokenGroupLimitModelSet(tokenGroupLimit)
 	}
 
 	names := make([]string, 0)
-	for _, modelName := range service.GetGroupsEnabledModels(groups.ownerGroups) {
+	for _, modelName := range service.GetGroupsEnabledModels(ownerGroups) {
 		if modelLimitEnable {
 			matchingName := ratio_setting.RoutingMatchModelName(modelName)
 			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
 				continue
 			}
-		}
-		if groupLimitEnable && !middleware.TokenGroupLimitModelSetAllows(groupLimitModels, modelName) {
-			continue
 		}
 		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
 			continue
@@ -602,7 +602,7 @@ func ListTokenModels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    service.ClientFacingModelNames(names),
+		"data":    service.ClientFacingModelNamesMode(names, groupLimitOn),
 	})
 }
 

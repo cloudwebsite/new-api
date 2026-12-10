@@ -47,6 +47,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { getVendors } from '@/features/models/api'
 import { vendorsQueryKeys } from '@/features/models/lib/query-keys'
 
+import { BUILTIN_DISPLAY_VENDORS } from '../../../lib/builtin-display-vendors'
 import type { ChannelFormValues } from '../../../lib/channel-form'
 import { parseModelsString } from '../../../lib/model-mapping-validation'
 
@@ -82,15 +83,38 @@ export function ChannelExtraDisplaySection(
       requireServerSuccess(await getVendors({ page_size: 1000 })),
   })
 
+  const selectedVendorId = props.form.watch('extra_display_vendor_id') ?? 0
+
   const vendorOptions = useMemo(() => {
     const items = vendorsData?.data?.items ?? []
-    return items
+    const saved = items
       .filter((vendor) => vendor.status === 1)
       .map((vendor) => ({
         label: vendor.name,
         value: String(vendor.id),
       }))
-  }, [vendorsData?.data?.items])
+    const savedNames = new Set(saved.map((item) => item.label.toLowerCase()))
+    const builtins = BUILTIN_DISPLAY_VENDORS.filter(
+      (vendor) => !savedNames.has(vendor.name.toLowerCase())
+    ).map((vendor) => ({
+      label: vendor.name,
+      value: String(vendor.id),
+    }))
+    const merged = [...saved, ...builtins]
+    // 已选内置 ID 若被同名库记录挤掉，仍保留当前选项以便回显。
+    if (
+      selectedVendorId !== 0 &&
+      !merged.some((item) => item.value === String(selectedVendorId))
+    ) {
+      const builtin = BUILTIN_DISPLAY_VENDORS.find(
+        (vendor) => vendor.id === selectedVendorId
+      )
+      if (builtin) {
+        merged.push({ label: builtin.name, value: String(builtin.id) })
+      }
+    }
+    return merged.sort((a, b) => a.label.localeCompare(b.label))
+  }, [selectedVendorId, vendorsData?.data?.items])
 
   const syncSelectedNames = (next: string[]) => {
     const allowed = new Set(channelModels)
@@ -127,7 +151,7 @@ export function ChannelExtraDisplaySection(
       <SideDrawerSectionHeader
         title={t('Extra vendor display')}
         description={t(
-          'Show selected models again under another saved vendor on the model square. Change the display name only when you need an alias.'
+          'Show selected models again under another vendor on the model square, including built-in vendors. Change the display name only when you need an alias.'
         )}
         icon={<Layers className='h-4 w-4' aria-hidden='true' />}
         iconTone='chart-3'
@@ -158,8 +182,7 @@ export function ChannelExtraDisplaySection(
           )}
         />
 
-        {(selectedNames.length > 0 ||
-          (props.form.watch('extra_display_vendor_id') ?? 0) > 0) && (
+        {(selectedNames.length > 0 || selectedVendorId !== 0) && (
           <FormField
             control={props.form.control}
             name='extra_display_vendor_id'
@@ -168,7 +191,9 @@ export function ChannelExtraDisplaySection(
                 <FormLabel>{t('Extra display vendor')}</FormLabel>
                 <Select
                   value={
-                    field.value && field.value > 0 ? String(field.value) : ''
+                    field.value != null && field.value !== 0
+                      ? String(field.value)
+                      : ''
                   }
                   onValueChange={(value) => {
                     field.onChange(value ? Number(value) : 0)
@@ -177,7 +202,7 @@ export function ChannelExtraDisplaySection(
                   <FormControl>
                     <SelectTrigger>
                       <SelectValue
-                        placeholder={t('Select a saved vendor')}
+                        placeholder={t('Select a vendor')}
                       />
                     </SelectTrigger>
                   </FormControl>

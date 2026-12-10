@@ -726,16 +726,14 @@ func TestClientFacingModelListsAppendExtraDisplayAliases(t *testing.T) {
 		model.RebuildExtraDisplayAliasCache(nil)
 	})
 
-	// 主卡片仍用真实名；额外卡片用别名挂在豆包下。
+	// 限制关 / 无业务钥：有额外展示则只留额外卡（别名挂在豆包下）。
 	pricingRows := modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", "default")
 	pricingByName := pricingByModelName(pricingRows)
-	require.Contains(t, pricingByName, "gpt-4o-mini")
+	assert.NotContains(t, pricingByName, "gpt-4o-mini")
 	require.Contains(t, pricingByName, "m-02")
-	assert.Equal(t, "OpenAI gpt-4o-mini chat", pricingByName["gpt-4o-mini"].Description)
-	assert.Equal(t, 1, pricingByName["gpt-4o-mini"].VendorID)
+	assert.Equal(t, "OpenAI gpt-4o-mini chat", pricingByName["m-02"].Description)
 	assert.Equal(t, 2, pricingByName["m-02"].VendorID)
 	vendors := pricingByVendorID(modelSquareDataVendors(t))
-	assert.Equal(t, "OpenAI", vendors[1].Name)
 	assert.Equal(t, "Doubao", vendors[2].Name)
 
 	openaiRecorder := httptest.NewRecorder()
@@ -744,7 +742,7 @@ func TestClientFacingModelListsAppendExtraDisplayAliases(t *testing.T) {
 	common.SetContextKey(openaiCtx, constant.ContextKeyUserGroup, "default")
 	ListModels(openaiCtx, constant.ChannelTypeOpenAI)
 	openaiIDs := decodeListModelsResponse(t, openaiRecorder)
-	require.Contains(t, openaiIDs, "gpt-4o-mini")
+	assert.NotContains(t, openaiIDs, "gpt-4o-mini")
 	require.Contains(t, openaiIDs, "m-02")
 
 	geminiRecorder := httptest.NewRecorder()
@@ -760,7 +758,7 @@ func TestClientFacingModelListsAppendExtraDisplayAliases(t *testing.T) {
 	for _, item := range geminiPayload.Models {
 		geminiNames = append(geminiNames, fmt.Sprint(item.Name))
 	}
-	assert.Contains(t, geminiNames, "gpt-4o-mini")
+	assert.NotContains(t, geminiNames, "gpt-4o-mini")
 	assert.Contains(t, geminiNames, "m-02")
 
 	userRecorder := httptest.NewRecorder()
@@ -768,7 +766,7 @@ func TestClientFacingModelListsAppendExtraDisplayAliases(t *testing.T) {
 	userCtx.Request = httptest.NewRequest(http.MethodGet, "/api/user/models", nil)
 	userCtx.Set("id", 2010)
 	GetUserModels(userCtx)
-	assert.Equal(t, []string{"gpt-4o-mini", "m-02"}, decodeUserModelsResponse(t, userRecorder))
+	assert.Equal(t, []string{"m-02"}, decodeUserModelsResponse(t, userRecorder))
 }
 
 func pricingByVendorID(vendors []model.PricingVendor) map[int]model.PricingVendor {
@@ -826,7 +824,7 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 
 	catalog := operation_setting.GetPublicModelCatalogSetting()
 	catalog.Enabled = true
-	catalog.GroupNames = []string{"ga"}
+	catalog.GroupNames = []string{"ga"} // 废弃字段：不应再影响定价过滤
 
 	guestRecorder := httptest.NewRecorder()
 	guestCtx, _ := gin.CreateTestContext(guestRecorder)
@@ -842,10 +840,11 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	require.NoError(t, common.Unmarshal(guestRecorder.Body.Bytes(), &guestPayload))
 	require.True(t, guestPayload.Success)
 	guest := pricingByModelName(guestPayload.Data)
+	// 公开目录不再按 group_names 白名单收窄；与「限制关」展示语义一致。
 	require.Contains(t, guest, "zz-pricing-a")
-	assert.NotContains(t, guest, "zz-pricing-b")
-	assert.Equal(t, map[string]string{"ga": "A"}, guestPayload.UsableGroup)
-	assert.Equal(t, []string{"ga"}, guestPayload.AutoGroups)
+	require.Contains(t, guest, "zz-pricing-b")
+	assert.Equal(t, map[string]string{"ga": "A", "gb": "B"}, guestPayload.UsableGroup)
+	assert.Equal(t, []string{"ga", "gb"}, guestPayload.AutoGroups)
 
 	memberRecorder := httptest.NewRecorder()
 	memberCtx, _ := gin.CreateTestContext(memberRecorder)
@@ -876,10 +875,8 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	common.SetContextKey(tokenCtx, constant.ContextKeyTokenModelLimit, map[string]bool{
 		"zz-pricing-b": true,
 	})
+	// 开关开：全量可用分组 + 去掉额外展示；模型限制仍收窄到 zz-pricing-b。
 	common.SetContextKey(tokenCtx, constant.ContextKeyTokenGroupLimitEnabled, true)
-	common.SetContextKey(tokenCtx, constant.ContextKeyTokenGroupLimit, map[string]bool{
-		"gb": true,
-	})
 	GetPricing(tokenCtx)
 	require.Equal(t, http.StatusOK, tokenRecorder.Code)
 	var tokenPayload struct {
@@ -894,8 +891,8 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	assert.NotContains(t, tokenPricing, "zz-pricing-a")
 	require.Contains(t, tokenPricing, "zz-pricing-b")
 	require.Len(t, tokenPricing, 1)
-	assert.Equal(t, map[string]string{"gb": "B"}, tokenPayload.UsableGroup)
-	assert.Equal(t, []string{"gb"}, tokenPayload.AutoGroups)
+	assert.Equal(t, map[string]string{"ga": "A", "gb": "B"}, tokenPayload.UsableGroup)
+	assert.Equal(t, []string{"ga", "gb"}, tokenPayload.AutoGroups)
 }
 
 func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {

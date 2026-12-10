@@ -956,7 +956,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
         .filter(Boolean)
     ),
   ]
-  if (vendorId > 0 && selectedNames.length > 0) {
+  if (vendorId !== 0 && selectedNames.length > 0) {
     settingsObj.extra_display_vendor_id = vendorId
     settingsObj.extra_display_model_names = selectedNames
     const aliases: Record<string, string> = {}

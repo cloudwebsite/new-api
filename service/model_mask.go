@@ -39,15 +39,47 @@ func RewriteResponseModelJSONString(data string, clientFacingModel string) strin
 // ClientFacingModelNames appends active extra-display aliases after real names.
 // Global keyword remasking of the real names is no longer applied.
 func ClientFacingModelNames(names []string) []string {
+	return ClientFacingModelNamesMode(names, false)
+}
+
+// ClientFacingModelNamesMode builds /v1/models ids for the channel-group-limit switch.
+// stripExtras=true（开关开）：只列真实名，不追加别名。
+// stripExtras=false（开关关 / 公开）：有展示名别名的真实名不出现，只列别名；无别名的真实名保留。
+func ClientFacingModelNamesMode(names []string, stripExtras bool) []string {
 	if len(names) == 0 {
 		return names
 	}
 	out := make([]string, 0, len(names)+8)
 	seen := make(map[string]struct{}, len(names)+8)
+	aliasByRealLower := map[string]string{}
+	if !stripExtras {
+		for _, alias := range model.ListExtraDisplayAliases() {
+			alias = strings.TrimSpace(alias)
+			if alias == "" {
+				continue
+			}
+			real, ok := model.ResolveExtraDisplayAlias(alias)
+			if !ok {
+				continue
+			}
+			aliasByRealLower[strings.ToLower(real)] = alias
+		}
+	}
 	for _, name := range names {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			continue
+		}
+		if !stripExtras {
+			if alias, ok := aliasByRealLower[strings.ToLower(name)]; ok {
+				key := strings.ToLower(alias)
+				if _, exists := seen[key]; exists {
+					continue
+				}
+				seen[key] = struct{}{}
+				out = append(out, alias)
+				continue
+			}
 		}
 		key := strings.ToLower(name)
 		if _, ok := seen[key]; ok {
@@ -55,6 +87,9 @@ func ClientFacingModelNames(names []string) []string {
 		}
 		seen[key] = struct{}{}
 		out = append(out, name)
+	}
+	if stripExtras {
+		return out
 	}
 	for _, alias := range model.ListExtraDisplayAliases() {
 		alias = strings.TrimSpace(alias)

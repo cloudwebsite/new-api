@@ -9,7 +9,6 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -255,6 +254,22 @@ func ListModels(c *gin.Context, modelType int) {
 		return
 	}
 	ownerGroups := groups.ownerGroups
+	groupLimitOn := common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
+	if groupLimitOn {
+		// 开关开：用户可用范围内全部模型。
+		usable := service.GetUserUsableGroups(groups.userGroup)
+		expanded := make([]string, 0, len(usable))
+		for name := range usable {
+			name = strings.TrimSpace(name)
+			if name == "" || name == "auto" {
+				continue
+			}
+			expanded = append(expanded, name)
+		}
+		if len(expanded) > 0 {
+			ownerGroups = expanded
+		}
+	}
 	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
 	var tokenModelLimit map[string]bool
 	if modelLimitEnable {
@@ -266,19 +281,6 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	groupLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
-	var groupLimitModels map[string]bool
-	if groupLimitEnable {
-		s, ok := common.GetContextKey(c, constant.ContextKeyTokenGroupLimit)
-		var tokenGroupLimit map[string]bool
-		if ok {
-			tokenGroupLimit, _ = s.(map[string]bool)
-		}
-		if tokenGroupLimit == nil {
-			tokenGroupLimit = map[string]bool{}
-		}
-		groupLimitModels = middleware.BuildTokenGroupLimitModelSet(tokenGroupLimit)
-	}
 	models := service.GetGroupsEnabledModels(ownerGroups)
 	for _, modelName := range models {
 		if modelLimitEnable {
@@ -286,9 +288,6 @@ func ListModels(c *gin.Context, modelType int) {
 			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
 				continue
 			}
-		}
-		if groupLimitEnable && !middleware.TokenGroupLimitModelSetAllows(groupLimitModels, modelName) {
-			continue
 		}
 		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
 			continue
@@ -300,8 +299,8 @@ func ListModels(c *gin.Context, modelType int) {
 	if len(ownerGroups) > 0 {
 		ownerByModel = getPreferredModelOwners(userModelNames, ownerGroups)
 	}
-	// 在真实名之外列出渠道额外展示别名，便于客户端发现。
-	listedNames := service.ClientFacingModelNames(userModelNames)
+	// 开关开：只列真实名；开关关：有别名则只列别名。
+	listedNames := service.ClientFacingModelNamesMode(userModelNames, groupLimitOn)
 	userOpenAiModels := make([]dto.OpenAIModels, 0, len(listedNames))
 	for _, modelName := range listedNames {
 		userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel))

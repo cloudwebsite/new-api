@@ -151,8 +151,9 @@ type ChannelOtherSettings struct {
 	// off, keyed by route (see pluginkit.RelayRouteKey). Only entries that
 	// differ from the route's default are kept.
 	PluginRoutes map[string]bool `json:"plugin_routes,omitempty"`
-	// ExtraDisplayVendorID is a saved vendors.id under which selected models
-	// get an extra pricing-square card. Zero means no extra display.
+	// ExtraDisplayVendorID is a saved vendors.id (>0) or a builtin square
+	// display vendor id (<0) under which selected models get an extra pricing
+	// card. Zero means no extra display.
 	ExtraDisplayVendorID int `json:"extra_display_vendor_id,omitempty"`
 	// ExtraDisplayModelNames are real channel model ids that get the extra card.
 	ExtraDisplayModelNames []string `json:"extra_display_model_names,omitempty"`

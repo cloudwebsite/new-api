@@ -52,7 +52,19 @@ func Distribute() func(c *gin.Context) {
 			return
 		}
 		if modelRequest != nil && modelRequest.Model != "" {
-			common.SetContextKey(c, constant.ContextKeyClientFacingModel, strings.TrimSpace(modelRequest.Model))
+			clientFacing := strings.TrimSpace(modelRequest.Model)
+			common.SetContextKey(c, constant.ContextKeyClientFacingModel, clientFacing)
+			// 渠道分组限制开关开：不接受额外展示别名入站。
+			if common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled) {
+				if _, isAlias := service.UnmaskModelID(clientFacing); isAlias {
+					usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+					abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
+						"Group": usingGroup,
+						"Model": clientFacing,
+					}))
+					return
+				}
+			}
 			resolved, rejected := resolveInboundModelName(c, modelRequest.Model)
 			if rejected {
 				// Legacy path: real keywords are no longer rejected for extra-display aliases.
@@ -87,19 +99,6 @@ func Distribute() func(c *gin.Context) {
 					return
 				}
 			}
-			if common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled) {
-				s, ok := common.GetContextKey(c, constant.ContextKeyTokenGroupLimit)
-				if !ok {
-					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenNoModelAccess))
-					return
-				}
-				tokenGroupLimit, _ := s.(map[string]bool)
-				if !TokenGroupLimitAllows(tokenGroupLimit, modelRequest.Model) {
-					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenGroupForbidden, map[string]any{"Model": modelRequest.Model}))
-					return
-				}
-			}
-
 			if shouldSelectChannel {
 				if modelRequest.Model == "" {
 					abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorModelNameRequired))

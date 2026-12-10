@@ -150,6 +150,56 @@ func getDisplayVendor(vendorName string, vendorMap map[int]*Vendor) int {
 	return id
 }
 
+// BuiltinDisplayVendorByID 返回广场内置负 ID 展示供应商；正 ID / 未知 ID 返回 false。
+func BuiltinDisplayVendorByID(id int) (*Vendor, bool) {
+	if id >= 0 {
+		return nil, false
+	}
+	for name, vendorID := range defaultVendorDisplayIDs {
+		if vendorID == id {
+			return &Vendor{
+				Id:     id,
+				Name:   name,
+				Status: 1,
+				Icon:   getDefaultVendorIcon(name),
+			}, true
+		}
+	}
+	return nil, false
+}
+
+// ListBuiltinDisplayVendors 返回全部内置负 ID 展示供应商（按名称排序）。
+func ListBuiltinDisplayVendors() []*Vendor {
+	out := make([]*Vendor, 0, len(defaultVendorDisplayIDs))
+	for name, id := range defaultVendorDisplayIDs {
+		out = append(out, &Vendor{
+			Id:     id,
+			Name:   name,
+			Status: 1,
+			Icon:   getDefaultVendorIcon(name),
+		})
+	}
+	slices.SortFunc(out, func(a, b *Vendor) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out
+}
+
+// ensureDisplayVendorInMap 保证 vendorMap 含指定 ID（库记录或内置负 ID）。
+func ensureDisplayVendorInMap(id int, vendorMap map[int]*Vendor) *Vendor {
+	if id == 0 || vendorMap == nil {
+		return nil
+	}
+	if v, ok := vendorMap[id]; ok && v != nil {
+		return v
+	}
+	if v, ok := BuiltinDisplayVendorByID(id); ok {
+		vendorMap[id] = v
+		return v
+	}
+	return nil
+}
+
 // 获取供应商默认图标
 func getDefaultVendorIcon(vendorName string) string {
 	if icon, exists := defaultVendorIcons[vendorName]; exists {

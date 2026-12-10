@@ -39,7 +39,7 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
       expired_time: z.date().nullable(),
       unlimited_quota: z.boolean(),
       model_limits: z.array(z.string()),
-      group_limits: z.array(z.string()),
+      group_limits_enabled: z.boolean(),
       allow_ips: z.string().optional(),
       allow_user_quota_query: z.boolean(),
       group: z.string().optional(),
@@ -111,7 +111,7 @@ export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
   expired_time: null,
   unlimited_quota: true,
   model_limits: [],
-  group_limits: [],
+  group_limits_enabled: false,
   allow_ips: '',
   allow_user_quota_query: true,
   group: DEFAULT_GROUP,
@@ -154,8 +154,8 @@ export function transformFormDataToPayload(
     unlimited_quota: data.unlimited_quota,
     model_limits_enabled: data.model_limits.length > 0,
     model_limits: data.model_limits.join(','),
-    group_limits_enabled: data.group_limits.length > 0,
-    group_limits: data.group_limits.join(','),
+    group_limits_enabled: data.group_limits_enabled,
+    group_limits: '',
     allow_ips: data.allow_ips || '',
     allow_user_quota_query: data.allow_user_quota_query,
     group: data.group || '',
@@ -193,12 +193,7 @@ export function transformApiKeyToFormDefaults(
     model_limits: apiKey.model_limits
       ? apiKey.model_limits.split(',').filter(Boolean)
       : [],
-    group_limits: apiKey.group_limits
-      ? apiKey.group_limits
-          .split(',')
-          .map((group) => group.trim())
-          .filter((group) => group && group !== 'auto')
-      : [],
+    group_limits_enabled: !!apiKey.group_limits_enabled,
     allow_ips: apiKey.allow_ips || '',
     allow_user_quota_query: !!apiKey.allow_user_quota_query,
     group: apiKey.group || DEFAULT_GROUP,

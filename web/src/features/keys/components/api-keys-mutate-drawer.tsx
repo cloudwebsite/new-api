@@ -187,17 +187,6 @@ export function ApiKeysMutateDrawer({
       })),
     [groupsData, t]
   )
-  const channelGroupLimitOptions = useMemo(
-    () =>
-      groups
-        .filter((group) => group.value !== 'auto')
-        .map((group) => ({
-          label: group.label,
-          value: group.value,
-          hint: group.desc,
-        })),
-    [groups]
-  )
   const backendHasAuto = groups.some((g) => g.value === 'auto')
   const availableAutoGroupNames = useMemo(
     () => groups.filter((group) => group.value !== 'auto').map((g) => g.value),
@@ -727,26 +716,25 @@ export function ApiKeysMutateDrawer({
                   <div className='flex flex-col gap-4 pt-2'>
                     <FormField
                       control={form.control}
-                      name='group_limits'
+                      name='group_limits_enabled'
                       render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t('Channel group limits')}</FormLabel>
-                          <FormControl>
-                            <MultiSelect
-                              options={channelGroupLimitOptions}
-                              selected={field.value}
-                              onChange={field.onChange}
-                              placeholder={t(
-                                'Select channel groups (empty for allow all)'
+                        <FormItem className={sideDrawerSwitchItemClassName()}>
+                          <div className='flex flex-col gap-0.5'>
+                            <FormLabel className='text-sm'>
+                              {t('Channel group limits')}
+                            </FormLabel>
+                            <FormDescription className='text-xs'>
+                              {t(
+                                'When enabled, this key can use all models and hides extra vendor cards and display-name aliases. When disabled, models with extra vendors show only the extra card.'
                               )}
+                            </FormDescription>
+                          </div>
+                          <FormControl>
+                            <Switch
+                              checked={!!field.value}
+                              onCheckedChange={field.onChange}
                             />
                           </FormControl>
-                          <FormDescription>
-                            {t(
-                              'Whitelist channel groups for this key. Combined with model limits as an intersection. Applies to /v1/models, /v1beta/models, and API calls.'
-                            )}
-                          </FormDescription>
-                          <FormMessage />
                         </FormItem>
                       )}
                     />

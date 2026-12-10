@@ -151,7 +151,7 @@ export interface ChannelOtherSettings {
   advanced_custom?: AdvancedCustomConfig
   /** The values of the bound plugin's channel settings (type 61). */
   plugin_config?: Record<string, unknown>
-  /** Saved vendors.id for an extra pricing-square card; 0/omit = none. */
+  /** Saved vendors.id (>0) or builtin square vendor id (<0); 0/omit = none. */
   extra_display_vendor_id?: number
   /** Real channel model ids that get the extra vendor card. */
   extra_display_model_names?: string[]

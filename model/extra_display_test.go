@@ -60,3 +60,112 @@ func TestNormalizeExtraDisplaySettingsDropsMissingModels(t *testing.T) {
 	assert.Equal(t, map[string]string{"gpt-4o": "db-4o"}, settings.ExtraDisplayAliases)
 	assert.Equal(t, 2, settings.ExtraDisplayVendorID)
 }
+
+func TestNormalizeExtraDisplaySettingsKeepsBuiltinNegativeVendor(t *testing.T) {
+	settings := dto.ChannelOtherSettings{
+		ExtraDisplayVendorID:   -1016,
+		ExtraDisplayModelNames: []string{"gpt-4o"},
+	}
+	NormalizeExtraDisplaySettings(&settings, []string{"gpt-4o"})
+	assert.Equal(t, -1016, settings.ExtraDisplayVendorID)
+	assert.Equal(t, []string{"gpt-4o"}, settings.ExtraDisplayModelNames)
+}
+
+func TestAppendExtraDisplayPricingCardsResolvesBuiltinVendor(t *testing.T) {
+	primary := []Pricing{
+		{ModelName: "gpt-4o", VendorID: -1012, ModelRatio: 1.5, EnableGroup: []string{"default"}},
+	}
+	vendors := []PricingVendor{{ID: -1012, Name: "OpenAI"}}
+	vendorMap := map[int]*Vendor{
+		-1012: {Id: -1012, Name: "OpenAI", Status: 1},
+	}
+	contributions := []ExtraDisplayContribution{{
+		ChannelID: 10,
+		VendorID:  -1016,
+		RealNames: []string{"gpt-4o"},
+	}}
+
+	gotPricing, gotVendors := AppendExtraDisplayPricingCards(primary, vendors, contributions, vendorMap)
+	require.Len(t, gotPricing, 2)
+	assert.Equal(t, "gpt-4o", gotPricing[1].ModelName)
+	assert.Equal(t, -1016, gotPricing[1].VendorID)
+
+	names := make([]string, 0, len(gotVendors))
+	for _, v := range gotVendors {
+		names = append(names, v.Name)
+	}
+	assert.Contains(t, names, "字节跳动")
+	t.Cleanup(func() { RebuildExtraDisplayAliasCache(nil) })
+}
+
+func TestBuiltinDisplayVendorByID(t *testing.T) {
+	v, ok := BuiltinDisplayVendorByID(-1016)
+	require.True(t, ok)
+	assert.Equal(t, "字节跳动", v.Name)
+	_, ok = BuiltinDisplayVendorByID(-9999)
+	assert.False(t, ok)
+	_, ok = BuiltinDisplayVendorByID(1)
+	assert.False(t, ok)
+}
+
+func TestFilterExtraDisplayContributionsByGroups(t *testing.T) {
+	contributions := []ExtraDisplayContribution{
+		{ChannelID: 1, VendorID: -1016, Groups: []string{"vip"}, RealNames: []string{"gpt-4o"}},
+		{ChannelID: 2, VendorID: 3, Groups: []string{"default"}, RealNames: []string{"gpt-4o-mini"}},
+	}
+	scoped := FilterExtraDisplayContributionsByGroups(contributions, map[string]bool{"vip": true})
+	require.Len(t, scoped, 1)
+	assert.Equal(t, 1, scoped[0].ChannelID)
+	assert.Nil(t, FilterExtraDisplayContributionsByGroups(contributions, nil))
+}
+
+func TestHidePrimaryPricingCardsForExtraDisplay(t *testing.T) {
+	RebuildExtraDisplayAliasCache([]ExtraDisplayContribution{{
+		VendorID:  -1016,
+		RealNames: []string{"gpt-4o"},
+		Aliases:   map[string]string{"gpt-4o": "db-4o"},
+	}})
+	t.Cleanup(func() { RebuildExtraDisplayAliasCache(nil) })
+
+	pricing := []Pricing{
+		{ModelName: "gpt-4o", VendorID: -1012},
+		{ModelName: "db-4o", VendorID: -1016},
+		{ModelName: "gpt-4o-mini", VendorID: -1012},
+	}
+	contributions := []ExtraDisplayContribution{{
+		VendorID:  -1016,
+		Groups:    []string{"vip"},
+		RealNames: []string{"gpt-4o"},
+		Aliases:   map[string]string{"gpt-4o": "db-4o"},
+	}}
+	got := HidePrimaryPricingCardsForExtraDisplay(pricing, contributions)
+	require.Len(t, got, 2)
+	assert.Equal(t, "db-4o", got[0].ModelName)
+	assert.Equal(t, -1016, got[0].VendorID)
+	assert.Equal(t, "gpt-4o-mini", got[1].ModelName)
+}
+
+func TestStripExtraDisplayPricingCards(t *testing.T) {
+	RebuildExtraDisplayAliasCache([]ExtraDisplayContribution{{
+		VendorID:  -1016,
+		RealNames: []string{"gpt-4o"},
+		Aliases:   map[string]string{"gpt-4o": "db-4o"},
+	}})
+	t.Cleanup(func() { RebuildExtraDisplayAliasCache(nil) })
+
+	pricing := []Pricing{
+		{ModelName: "gpt-4o", VendorID: -1012},
+		{ModelName: "db-4o", VendorID: -1016},
+		{ModelName: "gpt-4o-mini", VendorID: -1012},
+	}
+	contributions := []ExtraDisplayContribution{{
+		VendorID:  -1016,
+		RealNames: []string{"gpt-4o"},
+		Aliases:   map[string]string{"gpt-4o": "db-4o"},
+	}}
+	got := StripExtraDisplayPricingCards(pricing, contributions)
+	require.Len(t, got, 2)
+	assert.Equal(t, "gpt-4o", got[0].ModelName)
+	assert.Equal(t, -1012, got[0].VendorID)
+	assert.Equal(t, "gpt-4o-mini", got[1].ModelName)
+}
