@@ -30,8 +30,7 @@ export function usePricingData(enabled = true) {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['pricing'],
     queryFn: async () => requireServerSuccess(await getPricing()),
-    // Masking rules can change from system settings; avoid long-lived stale
-    // Model Square names after the admin toggles model_mask_setting.
+    // Channel extra-display cards can change when channels are saved.
     staleTime: 30 * 1000,
     refetchOnMount: 'always',
     enabled,
@@ -58,7 +57,8 @@ export function usePricingData(enabled = true) {
         : undefined
       return {
         ...model,
-        key: model.model_name,
+        // 同名可在不同供应商下各有一张卡（额外展示未改名时），键须含供应商。
+        key: `${model.model_name}\0${model.vendor_id ?? 0}`,
         vendor_name: vendor?.name,
         vendor_icon: vendor?.icon,
         vendor_description: vendor?.description,

@@ -297,6 +297,10 @@ export const channelFormSchema = z
     upstream_model_update_check_enabled: z.boolean().optional(),
     upstream_model_update_auto_sync_enabled: z.boolean().optional(),
     upstream_model_update_ignored_models: z.string().optional(),
+    // Extra pricing-square vendor display (stored in settings JSON)
+    extra_display_vendor_id: z.number().optional(),
+    extra_display_model_names: z.array(z.string()).optional(),
+    extra_display_aliases: z.record(z.string(), z.string()).optional(),
     // The bound plugin's channel settings (type 61, stored in settings JSON)
     plugin_config: z.record(z.string(), z.unknown()).optional(),
     // Switches of the bound plugin's relay routes that differ from their
@@ -502,6 +506,9 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   upstream_model_update_check_enabled: false,
   upstream_model_update_auto_sync_enabled: false,
   upstream_model_update_ignored_models: '',
+  extra_display_vendor_id: 0,
+  extra_display_model_names: [],
+  extra_display_aliases: {},
   advanced_custom: '',
   plugin_config: {},
   plugin_routes: {},
@@ -588,6 +595,9 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateCheckEnabled = false
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
+  let extraDisplayVendorId = 0
+  let extraDisplayModelNames: string[] = []
+  let extraDisplayAliases: Record<string, string> = {}
   let advancedCustom = ''
   let pluginConfig: Record<string, unknown> = {}
   let pluginRoutes: Record<string, boolean> = {}
@@ -621,6 +631,23 @@ export function transformChannelToFormDefaults(
       )
         ? parsed.upstream_model_update_ignored_models.join(',')
         : ''
+      extraDisplayVendorId =
+        typeof parsed.extra_display_vendor_id === 'number'
+          ? parsed.extra_display_vendor_id
+          : 0
+      extraDisplayModelNames = Array.isArray(parsed.extra_display_model_names)
+        ? parsed.extra_display_model_names.filter(
+            (name: unknown): name is string =>
+              typeof name === 'string' && name.trim() !== ''
+          )
+        : []
+      if (isJsonObjectValue(parsed.extra_display_aliases)) {
+        extraDisplayAliases = Object.fromEntries(
+          Object.entries(parsed.extra_display_aliases).filter(
+            (entry): entry is [string, string] => typeof entry[1] === 'string'
+          )
+        )
+      }
       if (parsed.advanced_custom) {
         advancedCustom = stringifyAdvancedCustomConfig(parsed.advanced_custom)
       }
@@ -688,6 +715,9 @@ export function transformChannelToFormDefaults(
     upstream_model_update_check_enabled: upstreamModelUpdateCheckEnabled,
     upstream_model_update_auto_sync_enabled: upstreamModelUpdateAutoSyncEnabled,
     upstream_model_update_ignored_models: upstreamModelUpdateIgnoredModels,
+    extra_display_vendor_id: extraDisplayVendorId,
+    extra_display_model_names: extraDisplayModelNames,
+    extra_display_aliases: extraDisplayAliases,
     advanced_custom: advancedCustom,
     plugin_config: pluginConfig,
     plugin_routes: pluginRoutes,
@@ -916,6 +946,44 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     settingsObj.plugin_routes = formData.plugin_routes
   } else {
     delete settingsObj.plugin_routes
+  }
+
+  const vendorId = formData.extra_display_vendor_id ?? 0
+  const selectedNames = [
+    ...new Set(
+      (formData.extra_display_model_names ?? [])
+        .map((name) => name.trim())
+        .filter(Boolean)
+    ),
+  ]
+  if (vendorId > 0 && selectedNames.length > 0) {
+    settingsObj.extra_display_vendor_id = vendorId
+    settingsObj.extra_display_model_names = selectedNames
+    const aliases: Record<string, string> = {}
+    for (const [real, display] of Object.entries(
+      formData.extra_display_aliases ?? {}
+    )) {
+      const realName = real.trim()
+      const displayName = display.trim()
+      if (
+        !realName ||
+        !displayName ||
+        realName.toLowerCase() === displayName.toLowerCase()
+      ) {
+        continue
+      }
+      if (!selectedNames.includes(realName)) continue
+      aliases[realName] = displayName
+    }
+    if (Object.keys(aliases).length > 0) {
+      settingsObj.extra_display_aliases = aliases
+    } else {
+      delete settingsObj.extra_display_aliases
+    }
+  } else {
+    delete settingsObj.extra_display_vendor_id
+    delete settingsObj.extra_display_model_names
+    delete settingsObj.extra_display_aliases
   }
 
   return JSON.stringify(settingsObj)

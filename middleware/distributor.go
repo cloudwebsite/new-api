@@ -20,7 +20,6 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/MoeForge/moego/ojson"
@@ -53,10 +52,10 @@ func Distribute() func(c *gin.Context) {
 			return
 		}
 		if modelRequest != nil && modelRequest.Model != "" {
+			common.SetContextKey(c, constant.ContextKeyClientFacingModel, strings.TrimSpace(modelRequest.Model))
 			resolved, rejected := resolveInboundModelName(c, modelRequest.Model)
 			if rejected {
-				// Reject real keywords with the same shape as an unknown model,
-				// without echoing the keyword back to the client.
+				// Legacy path: real keywords are no longer rejected for extra-display aliases.
 				usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
 				abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
 					"Group": usingGroup,
@@ -633,23 +632,28 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 
 // TokenModelLimitAllows reports whether a token model-limit map authorizes
 // model. Exact name, wildcard-normalized name, and routing-normalized name
-// (modifiers and legacy aliases stripped) are all accepted. While model masking
-// is on, both the client-facing spelling and the real ability name are checked
-// so limits authored from either /v1/models or the admin catalog still match.
-// The Responses WebSocket relay shares this rule so both transports admit the
-// same names.
-func TokenModelLimitAllows(limit map[string]bool, model string) bool {
-	if tokenModelLimitEntryAllows(limit, model) {
+// (modifiers and legacy aliases stripped) are all accepted. Extra-display
+// aliases and their real ability names both match so limits authored from
+// either /v1/models or the admin catalog still work. The Responses WebSocket
+// relay shares this rule so both transports admit the same names.
+func TokenModelLimitAllows(limit map[string]bool, modelName string) bool {
+	if tokenModelLimitEntryAllows(limit, modelName) {
 		return true
 	}
-	if !operation_setting.IsModelMaskEnabled() {
-		return false
-	}
-	if realName, ok := service.UnmaskModelID(model); ok && tokenModelLimitEntryAllows(limit, realName) {
+	if realName, ok := service.UnmaskModelID(modelName); ok && tokenModelLimitEntryAllows(limit, realName) {
 		return true
 	}
-	facing := service.MaskModelID(model)
-	return facing != model && tokenModelLimitEntryAllows(limit, facing)
+	// 限额只写了别名、请求用真实名时，也要放行。
+	for _, alias := range model.ListExtraDisplayAliases() {
+		if !tokenModelLimitEntryAllows(limit, alias) {
+			continue
+		}
+		real, ok := service.UnmaskModelID(alias)
+		if ok && strings.EqualFold(real, modelName) {
+			return true
+		}
+	}
+	return false
 }
 
 func tokenModelLimitEntryAllows(limit map[string]bool, model string) bool {

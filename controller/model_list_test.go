@@ -674,35 +674,15 @@ func TestListModelsTokenLimitUsesResolvedCustomAutoGroups(t *testing.T) {
 	require.Empty(t, anthropicResponse.LastID)
 }
 
-func withModelMaskEnabled(t *testing.T, enabled bool, rules []operation_setting.ModelMaskRule) {
-	t.Helper()
-	setting := operation_setting.GetModelMaskSetting()
-	prevEnabled := setting.Enabled
-	prevSaved := setting.RulesSaved
-	prevRules := append([]operation_setting.ModelMaskRule(nil), setting.Rules...)
-	setting.Enabled = enabled
-	setting.RulesSaved = true
-	setting.Rules = rules
-	t.Cleanup(func() {
-		setting.Enabled = prevEnabled
-		setting.RulesSaved = prevSaved
-		setting.Rules = prevRules
-	})
-}
-
-func TestClientFacingModelListsApplyMask(t *testing.T) {
+func TestClientFacingModelListsAppendExtraDisplayAliases(t *testing.T) {
 	withSelfUseModeEnabled(t)
-	withModelMaskEnabled(t, true, []operation_setting.ModelMaskRule{
-		{Keyword: "gpt-4o-mini", Replace: "m-02", Scope: operation_setting.ModelMaskScopeModelID, Enabled: true},
-		{Keyword: "openai", Replace: "Studio", Scope: operation_setting.ModelMaskScopeVendorText, Enabled: true},
-		{Keyword: "openai", Replace: "", Scope: operation_setting.ModelMaskScopeIcon, Enabled: true},
-	})
 
 	originalGroups := setting.UserUsableGroups2JSONString()
 	originalRatios := ratio_setting.GroupRatio2JSONString()
 	t.Cleanup(func() {
 		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalRatios))
+		model.RebuildExtraDisplayAliasCache(nil)
 	})
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
@@ -710,7 +690,7 @@ func TestClientFacingModelListsApplyMask(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.Create(&model.User{
 		Id:       2010,
-		Username: "mask-list-user",
+		Username: "extra-display-list-user",
 		Password: "password",
 		Group:    "default",
 		Status:   common.UserStatusEnabled,
@@ -719,28 +699,44 @@ func TestClientFacingModelListsApplyMask(t *testing.T) {
 		Id:   1,
 		Name: "OpenAI",
 	}).Error)
+	require.NoError(t, db.Create(&model.Vendor{
+		Id:   2,
+		Name: "Doubao",
+	}).Error)
 	require.NoError(t, db.Create(&model.Model{
 		ModelName:   "gpt-4o-mini",
 		Description: "OpenAI gpt-4o-mini chat",
 		VendorID:    1,
 		Status:      1,
 	}).Error)
-	require.NoError(t, db.Create(&model.Ability{
-		Group:     "default",
-		Model:     "gpt-4o-mini",
-		ChannelId: 1,
-		Enabled:   true,
-	}).Error)
+	channel := &model.Channel{
+		Type:          constant.ChannelTypeOpenAI,
+		Key:           "extra-display-list-channel",
+		Name:          "extra-display-list",
+		Group:         "default",
+		Models:        "gpt-4o-mini",
+		Status:        common.ChannelStatusEnabled,
+		OtherSettings: `{"extra_display_vendor_id":2,"extra_display_model_names":["gpt-4o-mini"],"extra_display_aliases":{"gpt-4o-mini":"m-02"}}`,
+	}
+	require.NoError(t, db.Create(channel).Error)
+	require.NoError(t, channel.AddAbilities(db))
 	model.InvalidatePricingCache()
-	t.Cleanup(model.InvalidatePricingCache)
+	t.Cleanup(func() {
+		model.InvalidatePricingCache()
+		model.RebuildExtraDisplayAliasCache(nil)
+	})
 
-	pricing := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", "default"))
-	require.Contains(t, pricing, "m-02")
-	assert.NotContains(t, pricing, "gpt-4o-mini")
-	assert.Equal(t, "Studio m-02 chat", pricing["m-02"].Description)
+	// 主卡片仍用真实名；额外卡片用别名挂在豆包下。
+	pricingRows := modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", "default")
+	pricingByName := pricingByModelName(pricingRows)
+	require.Contains(t, pricingByName, "gpt-4o-mini")
+	require.Contains(t, pricingByName, "m-02")
+	assert.Equal(t, "OpenAI gpt-4o-mini chat", pricingByName["gpt-4o-mini"].Description)
+	assert.Equal(t, 1, pricingByName["gpt-4o-mini"].VendorID)
+	assert.Equal(t, 2, pricingByName["m-02"].VendorID)
 	vendors := pricingByVendorID(modelSquareDataVendors(t))
-	require.Contains(t, vendors, pricing["m-02"].VendorID)
-	assert.Equal(t, "Studio", vendors[pricing["m-02"].VendorID].Name)
+	assert.Equal(t, "OpenAI", vendors[1].Name)
+	assert.Equal(t, "Doubao", vendors[2].Name)
 
 	openaiRecorder := httptest.NewRecorder()
 	openaiCtx, _ := gin.CreateTestContext(openaiRecorder)
@@ -748,8 +744,8 @@ func TestClientFacingModelListsApplyMask(t *testing.T) {
 	common.SetContextKey(openaiCtx, constant.ContextKeyUserGroup, "default")
 	ListModels(openaiCtx, constant.ChannelTypeOpenAI)
 	openaiIDs := decodeListModelsResponse(t, openaiRecorder)
+	require.Contains(t, openaiIDs, "gpt-4o-mini")
 	require.Contains(t, openaiIDs, "m-02")
-	assert.NotContains(t, openaiIDs, "gpt-4o-mini")
 
 	geminiRecorder := httptest.NewRecorder()
 	geminiCtx, _ := gin.CreateTestContext(geminiRecorder)
@@ -764,15 +760,15 @@ func TestClientFacingModelListsApplyMask(t *testing.T) {
 	for _, item := range geminiPayload.Models {
 		geminiNames = append(geminiNames, fmt.Sprint(item.Name))
 	}
+	assert.Contains(t, geminiNames, "gpt-4o-mini")
 	assert.Contains(t, geminiNames, "m-02")
-	assert.NotContains(t, geminiNames, "gpt-4o-mini")
 
 	userRecorder := httptest.NewRecorder()
 	userCtx, _ := gin.CreateTestContext(userRecorder)
 	userCtx.Request = httptest.NewRequest(http.MethodGet, "/api/user/models", nil)
 	userCtx.Set("id", 2010)
 	GetUserModels(userCtx)
-	assert.Equal(t, []string{"m-02"}, decodeUserModelsResponse(t, userRecorder))
+	assert.Equal(t, []string{"gpt-4o-mini", "m-02"}, decodeUserModelsResponse(t, userRecorder))
 }
 
 func pricingByVendorID(vendors []model.PricingVendor) map[int]model.PricingVendor {

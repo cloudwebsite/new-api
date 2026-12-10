@@ -151,6 +151,14 @@ type ChannelOtherSettings struct {
 	// off, keyed by route (see pluginkit.RelayRouteKey). Only entries that
 	// differ from the route's default are kept.
 	PluginRoutes map[string]bool `json:"plugin_routes,omitempty"`
+	// ExtraDisplayVendorID is a saved vendors.id under which selected models
+	// get an extra pricing-square card. Zero means no extra display.
+	ExtraDisplayVendorID int `json:"extra_display_vendor_id,omitempty"`
+	// ExtraDisplayModelNames are real channel model ids that get the extra card.
+	ExtraDisplayModelNames []string `json:"extra_display_model_names,omitempty"`
+	// ExtraDisplayAliases maps real model id -> client-facing display name for
+	// the extra card only. Rows equal to the real name are omitted on save.
+	ExtraDisplayAliases map[string]string `json:"extra_display_aliases,omitempty"`
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {

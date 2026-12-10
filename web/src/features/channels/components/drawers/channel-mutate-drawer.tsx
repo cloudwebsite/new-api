@@ -253,6 +253,7 @@ import {
   ChannelAuthSection,
   ChannelBasicSection,
   ChannelEditorLoadingState,
+  ChannelExtraDisplaySection,
   ChannelModelsSection,
 } from './sections'
 
@@ -3731,6 +3732,7 @@ export function ChannelMutateDrawer({
           </div>
         </div>
       </ChannelModelsSection>
+      <ChannelExtraDisplaySection form={form} />
     </div>
   )
 

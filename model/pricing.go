@@ -491,6 +491,14 @@ func updatePricing() {
 		pricingMap = append(pricingMap, pricing)
 	}
 
+	// 主卡片写完后追加渠道「额外展示」卡片；别名缓存一并刷新。
+	if contributions, err := CollectExtraDisplayContributions(); err != nil {
+		common.SysLog(common.LogText("CollectExtraDisplayContributions error: %v", err))
+		RebuildExtraDisplayAliasCache(nil)
+	} else {
+		pricingMap, vendorsList = AppendExtraDisplayPricingCards(pricingMap, vendorsList, contributions, vendorMap)
+	}
+
 	// 防止大更新后数据不通用
 	if len(pricingMap) > 0 {
 		pricingMap[0].PricingVersion = "5a90f2b86c08bd983a9a2e6d66c255f4eaef9c4bc934386d2b6ae84ef0ff1f1f"
@@ -501,8 +509,11 @@ func updatePricing() {
 	modelEnableGroups = make(map[string][]string)
 	modelQuotaTypeMap = make(map[string]int)
 	for _, p := range pricingMap {
-		modelEnableGroups[p.ModelName] = p.EnableGroup
-		modelQuotaTypeMap[p.ModelName] = p.QuotaType
+		// 主卡片在前：同名时保留先写入的启用分组 / 计费类型。
+		if _, ok := modelEnableGroups[p.ModelName]; !ok {
+			modelEnableGroups[p.ModelName] = p.EnableGroup
+			modelQuotaTypeMap[p.ModelName] = p.QuotaType
+		}
 	}
 	modelEnableGroupsLock.Unlock()
 

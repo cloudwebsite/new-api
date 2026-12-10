@@ -300,8 +300,10 @@ func ListModels(c *gin.Context, modelType int) {
 	if len(ownerGroups) > 0 {
 		ownerByModel = getPreferredModelOwners(userModelNames, ownerGroups)
 	}
-	userOpenAiModels := make([]dto.OpenAIModels, 0, len(userModelNames))
-	for _, modelName := range userModelNames {
+	// 在真实名之外列出渠道额外展示别名，便于客户端发现。
+	listedNames := service.ClientFacingModelNames(userModelNames)
+	userOpenAiModels := make([]dto.OpenAIModels, 0, len(listedNames))
+	for _, modelName := range listedNames {
 		userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel))
 	}
 

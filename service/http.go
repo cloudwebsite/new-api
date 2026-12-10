@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 
 	"github.com/gin-gonic/gin"
@@ -46,8 +47,12 @@ func IOCopyBytesGracefully(c *gin.Context, src *http.Response, data []byte) {
 		return
 	}
 
-	if originModel := c.GetString("original_model"); originModel != "" {
-		data = RewriteResponseModelJSON(data, originModel)
+	facing := common.GetContextKeyString(c, constant.ContextKeyClientFacingModel)
+	if facing == "" {
+		facing = c.GetString("original_model")
+	}
+	if facing != "" {
+		data = RewriteResponseModelJSON(data, facing)
 	}
 	body := io.NopCloser(bytes.NewBuffer(data))
 

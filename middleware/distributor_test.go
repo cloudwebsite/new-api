@@ -18,7 +18,6 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -330,25 +329,20 @@ func TestTokenModelLimitAllowsExemptAtNameByFullName(t *testing.T) {
 	assert.False(t, TokenModelLimitAllows(baseOnly, "opaque@sha256:deadbeef"))
 }
 
-func TestDistributeAcceptsMaskedModelID(t *testing.T) {
+func TestDistributeAcceptsExtraDisplayAliasAndRealName(t *testing.T) {
 	require.NoError(t, i18n.Init())
-	mask := operation_setting.GetModelMaskSetting()
-	prevEnabled, prevSaved, prevRules := mask.Enabled, mask.RulesSaved, append([]operation_setting.ModelMaskRule(nil), mask.Rules...)
-	mask.Enabled = true
-	mask.RulesSaved = true
-	mask.Rules = []operation_setting.ModelMaskRule{
-		{Keyword: "gpt-4o-mini", Replace: "m-02", Scope: operation_setting.ModelMaskScopeModelID, Enabled: true},
-	}
-	t.Cleanup(func() {
-		mask.Enabled = prevEnabled
-		mask.RulesSaved = prevSaved
-		mask.Rules = prevRules
-	})
+	model.RebuildExtraDisplayAliasCache([]model.ExtraDisplayContribution{{
+		ChannelID: 1,
+		VendorID:  2,
+		RealNames: []string{"gpt-4o-mini"},
+		Aliases:   map[string]string{"gpt-4o-mini": "m-02"},
+	}})
+	t.Cleanup(func() { model.RebuildExtraDisplayAliasCache(nil) })
 
 	db := setupChannelRoutingTestDB(t, "sqlite")
 	channel := &model.Channel{
 		Type:   constant.ChannelTypeOpenAI,
-		Key:    "mask-routing-test",
+		Key:    "extra-display-routing-test",
 		Group:  "default",
 		Models: "gpt-4o-mini",
 		Status: common.ChannelStatusEnabled,
@@ -365,6 +359,7 @@ func TestDistributeAcceptsMaskedModelID(t *testing.T) {
 	}, Distribute(), func(c *gin.Context) {
 		assert.Equal(t, "gpt-4o-mini", common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
 		assert.Equal(t, channel.Id, common.GetContextKeyInt(c, constant.ContextKeyChannelId))
+		assert.Equal(t, "m-02", common.GetContextKeyString(c, constant.ContextKeyClientFacingModel))
 		c.Status(http.StatusNoContent)
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m-02"}`))
@@ -374,27 +369,30 @@ func TestDistributeAcceptsMaskedModelID(t *testing.T) {
 	router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 
-	reject := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"gpt-4o-mini"}`))
-	reject.Header.Set("Content-Type", "application/json")
-	reject.Header.Set("Accept-Language", "en")
-	rejectW := httptest.NewRecorder()
-	router.ServeHTTP(rejectW, reject)
-	require.Equal(t, http.StatusServiceUnavailable, rejectW.Code, rejectW.Body.String())
+	router.POST("/v1/chat/completions/real", func(c *gin.Context) {
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+	}, Distribute(), func(c *gin.Context) {
+		assert.Equal(t, "gpt-4o-mini", common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+		assert.Equal(t, "gpt-4o-mini", common.GetContextKeyString(c, constant.ContextKeyClientFacingModel))
+		c.Status(http.StatusNoContent)
+	})
+	realReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions/real", strings.NewReader(`{"model":"gpt-4o-mini"}`))
+	realReq.Header.Set("Content-Type", "application/json")
+	realReq.Header.Set("Accept-Language", "en")
+	realW := httptest.NewRecorder()
+	router.ServeHTTP(realW, realReq)
+	require.Equal(t, http.StatusNoContent, realW.Code, realW.Body.String())
 }
 
-func TestTokenModelLimitAllowsMaskedSpelling(t *testing.T) {
-	mask := operation_setting.GetModelMaskSetting()
-	prevEnabled, prevSaved, prevRules := mask.Enabled, mask.RulesSaved, append([]operation_setting.ModelMaskRule(nil), mask.Rules...)
-	mask.Enabled = true
-	mask.RulesSaved = true
-	mask.Rules = []operation_setting.ModelMaskRule{
-		{Keyword: "gpt-4o-mini", Replace: "m-02", Scope: operation_setting.ModelMaskScopeModelID, Enabled: true},
-	}
-	t.Cleanup(func() {
-		mask.Enabled = prevEnabled
-		mask.RulesSaved = prevSaved
-		mask.Rules = prevRules
-	})
+func TestTokenModelLimitAllowsExtraDisplayAlias(t *testing.T) {
+	model.RebuildExtraDisplayAliasCache([]model.ExtraDisplayContribution{{
+		ChannelID: 1,
+		VendorID:  2,
+		RealNames: []string{"gpt-4o-mini"},
+		Aliases:   map[string]string{"gpt-4o-mini": "m-02"},
+	}})
+	t.Cleanup(func() { model.RebuildExtraDisplayAliasCache(nil) })
 
 	realOnly := map[string]bool{"gpt-4o-mini": true}
 	assert.True(t, TokenModelLimitAllows(realOnly, "m-02"))

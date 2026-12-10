@@ -223,8 +223,8 @@ func ClaudeData(c *gin.Context, resp dto.ClaudeResponse) error {
 	if err != nil {
 		common.SysError(common.LogText("error marshalling stream response: %s", err.Error()))
 	} else {
-		if originModel := c.GetString("original_model"); originModel != "" {
-			jsonData = service.RewriteResponseModelJSON(jsonData, originModel)
+		if facing := clientFacingModelName(c); facing != "" {
+			jsonData = service.RewriteResponseModelJSON(jsonData, facing)
 		}
 		c.Render(-1, common.CustomEvent{Data: fmt.Sprintf("event: %s\n", resp.Type)})
 		c.Render(-1, common.CustomEvent{Data: "data: " + string(jsonData)})
@@ -238,8 +238,8 @@ func ClaudeChunkData(c *gin.Context, resp dto.ClaudeResponse, data string) {
 		return
 	}
 
-	if originModel := c.GetString("original_model"); originModel != "" {
-		data = service.RewriteResponseModelJSONString(data, originModel)
+	if facing := clientFacingModelName(c); facing != "" {
+		data = service.RewriteResponseModelJSONString(data, facing)
 	}
 	c.Render(-1, common.CustomEvent{Data: fmt.Sprintf("event: %s\n", resp.Type)})
 	c.Render(-1, common.CustomEvent{Data: fmt.Sprintf("data: %s", data)})
@@ -251,8 +251,8 @@ func ResponseChunkData(c *gin.Context, resp dto.ResponsesStreamResponse, data st
 		return fmt.Errorf("request context done: %w", c.Request.Context().Err())
 	}
 
-	if originModel := c.GetString("original_model"); originModel != "" {
-		data = service.RewriteResponseModelJSONString(data, originModel)
+	if facing := clientFacingModelName(c); facing != "" {
+		data = service.RewriteResponseModelJSONString(data, facing)
 	}
 	event := common.CustomEvent{Data: fmt.Sprintf("event: %s\n", resp.Type)}
 	if err := event.Render(c.Writer); err != nil {
@@ -274,11 +274,22 @@ func StringData(c *gin.Context, str string) error {
 		return fmt.Errorf("request context done: %w", c.Request.Context().Err())
 	}
 
-	if originModel := c.GetString("original_model"); originModel != "" {
-		str = service.RewriteResponseModelJSONString(str, originModel)
+	if facing := clientFacingModelName(c); facing != "" {
+		str = service.RewriteResponseModelJSONString(str, facing)
 	}
 	c.Render(-1, common.CustomEvent{Data: "data: " + str})
 	return FlushWriter(c)
+}
+
+// clientFacingModelName prefers the pre-unmask client id for response rewrite.
+func clientFacingModelName(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if facing := common.GetContextKeyString(c, constant.ContextKeyClientFacingModel); facing != "" {
+		return facing
+	}
+	return c.GetString("original_model")
 }
 
 func PingData(c *gin.Context) error {

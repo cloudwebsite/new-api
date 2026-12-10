@@ -364,9 +364,7 @@ func (s *Service) Snapshot() Status {
 			if !busy && st.TargetVersion == "" && state.ToVer != "" {
 				st.TargetVersion = state.ToVer
 			}
-			if state.FromVer != "" {
-				st.PrevVersion = state.FromVer
-			}
+			st.PrevVersion = prevVersionForTarget(state.FromVer, state.ToVer, st.TargetVersion)
 			if st.Phase == PhaseIdle {
 				if state.Status == StatePending {
 					st.Phase = PhaseVerifying

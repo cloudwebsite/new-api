@@ -74,3 +74,17 @@ func NormalizeTag(v string) string {
 	}
 	return v
 }
+
+// prevVersionForTarget 仅在磁盘 to_version 与本次目标一致时返回 from_version。
+// 否则返回空，避免上一跳（如 1.0.6→1.0.7）在升 1.0.8 时被当成起点。
+func prevVersionForTarget(fromVer, diskTo, target string) string {
+	if fromVer == "" {
+		return ""
+	}
+	diskTo = NormalizeTag(diskTo)
+	target = NormalizeTag(target)
+	if target == "" || diskTo == "" || CompareSemver(diskTo, target) == 0 {
+		return fromVer
+	}
+	return ""
+}

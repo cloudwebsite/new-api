@@ -1199,6 +1199,20 @@ func (channel *Channel) ValidateSettings() error {
 			return fmt.Errorf("advanced custom channels require a %s route when upstream model update checks are enabled", dto.AdvancedCustomModelListPath)
 		}
 	}
+	// 从原始 JSON 规范化额外展示（不带 AdvancedCustom 预设），校验后写回。
+	storedOther := dto.ChannelOtherSettings{}
+	if channel.OtherSettings != "" {
+		if err := common.UnmarshalJsonStr(channel.OtherSettings, &storedOther); err != nil {
+			return err
+		}
+	}
+	NormalizeExtraDisplaySettings(&storedOther, channel.GetModels())
+	if err := ValidateExtraDisplaySettings(storedOther, channel.GetModels(), channel.Id); err != nil {
+		return err
+	}
+	if encoded, err := common.Marshal(storedOther); err == nil {
+		channel.OtherSettings = string(encoded)
+	}
 	return nil
 }
 

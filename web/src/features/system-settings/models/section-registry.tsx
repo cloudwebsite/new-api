@@ -23,7 +23,6 @@ import { ClaudeSettingsCard } from './claude-settings-card'
 import { GeminiSettingsCard } from './gemini-settings-card'
 import { GlobalSettingsCard } from './global-settings-card'
 import { GrokSettingsCard } from './grok-settings-card'
-import { ModelMaskSettingsSection } from './model-mask-settings-section'
 import { PublicModelCatalogSection } from './public-model-catalog-section'
 
 function formatJsonForEditor(value: string, fallback: string) {
@@ -131,22 +130,6 @@ const MODELS_SECTIONS = [
         defaultValues={{
           enabled: settings['model_deployment.ionet.enabled'],
           apiKey: settings['model_deployment.ionet.api_key'],
-        }}
-      />
-    ),
-  },
-  {
-    id: 'model-masking',
-    titleKey: 'Model Keyword Replacement',
-    build: (settings: ModelSettings) => (
-      <ModelMaskSettingsSection
-        defaultValues={{
-          'model_mask_setting.enabled':
-            settings['model_mask_setting.enabled'] ?? false,
-          'model_mask_setting.rules_saved':
-            settings['model_mask_setting.rules_saved'] ?? false,
-          'model_mask_setting.rules':
-            settings['model_mask_setting.rules'] ?? '[]',
         }}
       />
     ),
