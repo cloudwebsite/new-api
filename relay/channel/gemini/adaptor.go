@@ -61,8 +61,9 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayIn
 }
 
 func (a *Adaptor) ConvertAudioRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.AudioRequest) (io.Reader, error) {
-	//TODO implement me
-	return nil, errors.New("not implemented")
+	// Gemini TTS 等原生协议模型：由 nativebridge 在 AudioHelper 中桥接；
+	// 若仍落到此处，说明未命中档案，保持明确失败而非静默透传。
+	return nil, errors.New("gemini channel does not accept OpenAI audio speech for this model; use native generateContent or a bridged TTS model")
 }
 
 func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.ImageRequest) (any, error) {

@@ -62,6 +62,9 @@ const (
 	ErrorCodeChannelAwsClientError        ErrorCode = "channel:aws_client_error"
 	ErrorCodeChannelInvalidKey            ErrorCode = "channel:invalid_key"
 	ErrorCodeChannelResponseTimeExceeded  ErrorCode = "channel:response_time_exceeded"
+	// ErrorCodeChannelProtocolUnsupported is returned when the client endpoint
+	// cannot be bridged to the model's native protocol (P1 fallback).
+	ErrorCodeChannelProtocolUnsupported ErrorCode = "channel:protocol_unsupported"
 
 	// client request error
 	ErrorCodeReadRequestBodyFailed ErrorCode = "read_request_body_failed"

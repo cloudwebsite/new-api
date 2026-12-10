@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relay/nativebridge"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -114,45 +115,63 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		}
 		requestBody = common.NewReplayableBodyReader(storage)
 	} else {
-		convertedRequest, err := adaptor.ConvertImageRequest(c, info, *request)
-		if err != nil {
-			// An adaptor that already classified its rejection (status code
-			// and retry policy) keeps that classification instead of being
-			// downgraded to a retryable conversion failure.
-			var apiErr *types.NewAPIError
-			if errors.As(err, &apiErr) {
-				return apiErr
+		// 共享 Bridge：习惯 images → 真名原生协议（如 Imagen predict）；表键为真名。
+		bridgedJSON, bridged, bridgeErr := nativebridge.PrepareImageBridge(c, info, *request)
+		if bridgeErr != nil {
+			if errors.Is(bridgeErr, nativebridge.ErrProtocolUnsupported) {
+				return types.NewErrorWithStatusCode(
+					bridgeErr,
+					types.ErrorCodeChannelProtocolUnsupported,
+					http.StatusBadRequest,
+					types.ErrOptionWithSkipRetry(),
+				)
 			}
-			return newConvertRequestFailedError(c, info, err)
+			return types.NewError(bridgeErr, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 		}
-		relaycommon.AppendRequestConversionFromRequest(info, convertedRequest)
-
-		switch convertedRequest.(type) {
-		case *bytes.Buffer:
-			if newAPIError = requestplugin.PassThrough(c, info, nil); newAPIError != nil {
-				return newAPIError
-			}
-			requestBody = convertedRequest.(io.Reader)
-		default:
-			jsonData, err = common.Marshal(convertedRequest)
+		if bridged {
+			jsonData = bridgedJSON
+			info.AppendRequestConversion(types.RelayFormatGemini)
+		} else {
+			convertedRequest, err := adaptor.ConvertImageRequest(c, info, *request)
 			if err != nil {
-				return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
-			}
-
-			if jsonData, newAPIError = requestplugin.Outbound(c, info, jsonData); newAPIError != nil {
-				return newAPIError
-			}
-			// apply param override
-			if len(info.ParamOverride) > 0 {
-				jsonData, err = relaycommon.ApplyParamOverrideWithRelayInfo(jsonData, info)
-				if err != nil {
-					return newAPIErrorFromParamOverride(err)
+				// An adaptor that already classified its rejection (status code
+				// and retry policy) keeps that classification instead of being
+				// downgraded to a retryable conversion failure.
+				var apiErr *types.NewAPIError
+				if errors.As(err, &apiErr) {
+					return apiErr
 				}
+				return newConvertRequestFailedError(c, info, err)
 			}
-			if newAPIError = requestplugin.Egress(c, info, jsonData); newAPIError != nil {
-				return newAPIError
-			}
+			relaycommon.AppendRequestConversionFromRequest(info, convertedRequest)
 
+			switch convertedRequest.(type) {
+			case *bytes.Buffer:
+				if newAPIError = requestplugin.PassThrough(c, info, nil); newAPIError != nil {
+					return newAPIError
+				}
+				requestBody = convertedRequest.(io.Reader)
+			default:
+				jsonData, err = common.Marshal(convertedRequest)
+				if err != nil {
+					return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+				}
+
+				if jsonData, newAPIError = requestplugin.Outbound(c, info, jsonData); newAPIError != nil {
+					return newAPIError
+				}
+				// apply param override
+				if len(info.ParamOverride) > 0 {
+					jsonData, err = relaycommon.ApplyParamOverrideWithRelayInfo(jsonData, info)
+					if err != nil {
+						return newAPIErrorFromParamOverride(err)
+					}
+				}
+				if newAPIError = requestplugin.Egress(c, info, jsonData); newAPIError != nil {
+					return newAPIError
+				}
+
+			}
 		}
 	}
 	if jsonData != nil {
@@ -216,11 +235,21 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		}
 	}
 
-	usage, newAPIError := adaptor.DoResponse(c, httpResp, info)
-	if newAPIError != nil {
-		// reset status code 重置状态码
-		service.ResetStatusCode(newAPIError, statusCodeMappingStr)
-		return newAPIError
+	var usage any
+	if nativebridge.IsImageBridged(c) {
+		u, writeErr := nativebridge.WriteGeminiImagenAsOpenAIImage(c, httpResp, info)
+		if writeErr != nil {
+			return types.NewError(writeErr, types.ErrorCodeBadResponseBody, types.ErrOptionWithSkipRetry())
+		}
+		usage = u
+	} else {
+		var respErr *types.NewAPIError
+		usage, respErr = adaptor.DoResponse(c, httpResp, info)
+		if respErr != nil {
+			// reset status code 重置状态码
+			service.ResetStatusCode(respErr, statusCodeMappingStr)
+			return respErr
+		}
 	}
 
 	// The log content shows the settled count: the count the handler derived
