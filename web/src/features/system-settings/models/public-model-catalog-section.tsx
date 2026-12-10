@@ -16,9 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
+import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -34,40 +36,116 @@ type PublicModelCatalogSectionProps = {
   groupRatioJson?: string
 }
 
+function parseGroupNames(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw || '[]') as unknown
+    if (!Array.isArray(parsed)) return []
+    const seen = new Set<string>()
+    const names: string[] = []
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue
+      const name = item.trim()
+      if (!name || name === 'auto' || seen.has(name)) continue
+      seen.add(name)
+      names.push(name)
+    }
+    return names
+  } catch {
+    return []
+  }
+}
+
+function parseGroupRatioNames(raw: string | undefined): string[] {
+  try {
+    const parsed = JSON.parse(raw || '{}') as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return []
+    }
+    return Object.keys(parsed as Record<string, unknown>)
+      .map((name) => name.trim())
+      .filter((name) => name && name !== 'auto')
+      .sort((a, b) => a.localeCompare(b))
+  } catch {
+    return []
+  }
+}
+
 export function PublicModelCatalogSection({
   defaultValues,
+  groupRatioJson,
 }: PublicModelCatalogSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
   const [enabled, setEnabled] = useState(
     defaultValues['public_model_catalog.enabled']
   )
-  const [baselineEnabled, setBaselineEnabled] = useState(
-    defaultValues['public_model_catalog.enabled']
+  const [groupNames, setGroupNames] = useState(() =>
+    parseGroupNames(defaultValues['public_model_catalog.group_names'])
   )
+  const [baseline, setBaseline] = useState(() => ({
+    enabled: defaultValues['public_model_catalog.enabled'],
+    groupNamesJson: JSON.stringify(
+      parseGroupNames(defaultValues['public_model_catalog.group_names']).sort(
+        (a, b) => a.localeCompare(b)
+      )
+    ),
+  }))
 
   useEffect(() => {
+    const nextNames = parseGroupNames(
+      defaultValues['public_model_catalog.group_names']
+    )
     setEnabled(defaultValues['public_model_catalog.enabled'])
-    setBaselineEnabled(defaultValues['public_model_catalog.enabled'])
+    setGroupNames(nextNames)
+    setBaseline({
+      enabled: defaultValues['public_model_catalog.enabled'],
+      groupNamesJson: JSON.stringify(
+        [...nextNames].sort((a, b) => a.localeCompare(b))
+      ),
+    })
   }, [defaultValues])
 
-  const isDirty = enabled !== baselineEnabled
+  const groupOptions = useMemo(() => {
+    const fromRatio = parseGroupRatioNames(groupRatioJson)
+    const selected = new Set(groupNames)
+    const merged = new Set([...fromRatio, ...selected])
+    return [...merged]
+      .sort((a, b) => a.localeCompare(b))
+      .map((name) => ({
+        label: name,
+        value: name,
+      }))
+  }, [groupNames, groupRatioJson])
+
+  const currentGroupNamesJson = JSON.stringify(
+    [...groupNames].sort((a, b) => a.localeCompare(b))
+  )
+  const isDirty =
+    enabled !== baseline.enabled ||
+    currentGroupNamesJson !== baseline.groupNamesJson
 
   const onSave = async () => {
-    if (enabled !== baselineEnabled) {
-      await updateOption.mutateAsync({
-        key: 'public_model_catalog.enabled',
-        value: enabled,
-      })
-      setBaselineEnabled(enabled)
+    if (enabled && groupNames.length === 0) {
+      toast.warning(
+        t(
+          'Public catalog is on with an empty channel group whitelist: requests without a business API key, or keys with channel group limits off, will see an empty pricing catalog.'
+        )
+      )
     }
-    // group_names 已废弃：保存时清空残留白名单，避免旧配置误导运维。
-    if (defaultValues['public_model_catalog.group_names'] !== '[]') {
-      await updateOption.mutateAsync({
+    const ops: Array<{ key: string; value: string | boolean }> = []
+    if (enabled !== baseline.enabled) {
+      ops.push({ key: 'public_model_catalog.enabled', value: enabled })
+    }
+    if (currentGroupNamesJson !== baseline.groupNamesJson) {
+      ops.push({
         key: 'public_model_catalog.group_names',
-        value: '[]',
+        value: JSON.stringify(groupNames),
       })
     }
+    for (const op of ops) {
+      await updateOption.mutateAsync(op)
+    }
+    setBaseline({ enabled, groupNamesJson: currentGroupNamesJson })
   }
 
   return (
@@ -76,11 +154,11 @@ export function PublicModelCatalogSection({
         <div className='flex items-center justify-between gap-4'>
           <div className='space-y-1'>
             <Label htmlFor='public-model-catalog-enabled'>
-              {t('Enable public catalog (channel-group-limit off view)')}
+              {t('Enable public channel group whitelist')}
             </Label>
             <p className='text-muted-foreground text-sm'>
               {t(
-                'Public catalog matches the view when channel group limits are off: models with extra vendors show only the extra card. This is not tied to whether an API key is present.'
+                'Applies when there is no business API key, or the key has channel group limits off. Models with extra vendors then show only the extra card.'
               )}
             </p>
           </div>
@@ -89,6 +167,21 @@ export function PublicModelCatalogSection({
             checked={enabled}
             onCheckedChange={setEnabled}
           />
+        </div>
+
+        <div className='space-y-2'>
+          <Label>{t('Allowed channel groups for public catalog')}</Label>
+          <MultiSelect
+            options={groupOptions}
+            selected={groupNames}
+            onChange={setGroupNames}
+            placeholder={t('Select channel groups')}
+          />
+          <p className='text-muted-foreground text-sm'>
+            {t(
+              'Empty whitelist with the switch on returns an empty pricing catalog.'
+            )}
+          </p>
         </div>
 
         <div className='flex justify-end'>

@@ -824,7 +824,7 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 
 	catalog := operation_setting.GetPublicModelCatalogSetting()
 	catalog.Enabled = true
-	catalog.GroupNames = []string{"ga"} // 废弃字段：不应再影响定价过滤
+	catalog.GroupNames = []string{"ga"}
 
 	guestRecorder := httptest.NewRecorder()
 	guestCtx, _ := gin.CreateTestContext(guestRecorder)
@@ -840,11 +840,11 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	require.NoError(t, common.Unmarshal(guestRecorder.Body.Bytes(), &guestPayload))
 	require.True(t, guestPayload.Success)
 	guest := pricingByModelName(guestPayload.Data)
-	// 公开目录不再按 group_names 白名单收窄；与「限制关」展示语义一致。
+	// 无业务钥：走公开目录，仅 ga。
 	require.Contains(t, guest, "zz-pricing-a")
-	require.Contains(t, guest, "zz-pricing-b")
-	assert.Equal(t, map[string]string{"ga": "A", "gb": "B"}, guestPayload.UsableGroup)
-	assert.Equal(t, []string{"ga", "gb"}, guestPayload.AutoGroups)
+	assert.NotContains(t, guest, "zz-pricing-b")
+	assert.Equal(t, map[string]string{"ga": "A"}, guestPayload.UsableGroup)
+	assert.Equal(t, []string{"ga"}, guestPayload.AutoGroups)
 
 	memberRecorder := httptest.NewRecorder()
 	memberCtx, _ := gin.CreateTestContext(memberRecorder)
@@ -854,14 +854,41 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	GetPricing(memberCtx)
 	require.Equal(t, http.StatusOK, memberRecorder.Code)
 	var memberPayload struct {
-		Success bool            `json:"success"`
-		Data    []model.Pricing `json:"data"`
+		Success     bool              `json:"success"`
+		Data        []model.Pricing   `json:"data"`
+		UsableGroup map[string]string `json:"usable_group"`
 	}
 	require.NoError(t, common.Unmarshal(memberRecorder.Body.Bytes(), &memberPayload))
 	require.True(t, memberPayload.Success)
 	member := pricingByModelName(memberPayload.Data)
+	// 仅登录无业务钥：仍走公开目录。
 	require.Contains(t, member, "zz-pricing-a")
-	require.Contains(t, member, "zz-pricing-b")
+	assert.NotContains(t, member, "zz-pricing-b")
+	assert.Equal(t, map[string]string{"ga": "A"}, memberPayload.UsableGroup)
+
+	// 带钥、限制关：同样可走公开目录（再叠模型限制）。
+	limitOffRecorder := httptest.NewRecorder()
+	limitOffCtx, _ := gin.CreateTestContext(limitOffRecorder)
+	limitOffCtx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	limitOffCtx.Set("token_id", 8)
+	limitOffCtx.Set("id", 42)
+	common.SetContextKey(limitOffCtx, constant.ContextKeyUserGroup, "ga")
+	common.SetContextKey(limitOffCtx, constant.ContextKeyTokenGroup, "auto")
+	common.SetContextKey(limitOffCtx, constant.ContextKeyTokenAutoGroups, []string{"ga", "gb"})
+	common.SetContextKey(limitOffCtx, constant.ContextKeyTokenGroupLimitEnabled, false)
+	GetPricing(limitOffCtx)
+	require.Equal(t, http.StatusOK, limitOffRecorder.Code)
+	var limitOffPayload struct {
+		Success     bool              `json:"success"`
+		Data        []model.Pricing   `json:"data"`
+		UsableGroup map[string]string `json:"usable_group"`
+	}
+	require.NoError(t, common.Unmarshal(limitOffRecorder.Body.Bytes(), &limitOffPayload))
+	require.True(t, limitOffPayload.Success)
+	limitOff := pricingByModelName(limitOffPayload.Data)
+	require.Contains(t, limitOff, "zz-pricing-a")
+	assert.NotContains(t, limitOff, "zz-pricing-b")
+	assert.Equal(t, map[string]string{"ga": "A"}, limitOffPayload.UsableGroup)
 
 	tokenRecorder := httptest.NewRecorder()
 	tokenCtx, _ := gin.CreateTestContext(tokenRecorder)
@@ -875,7 +902,7 @@ func TestGetPricingAPIKeyAppliesTokenLimitsNotPublicCatalog(t *testing.T) {
 	common.SetContextKey(tokenCtx, constant.ContextKeyTokenModelLimit, map[string]bool{
 		"zz-pricing-b": true,
 	})
-	// 开关开：全量可用分组 + 去掉额外展示；模型限制仍收窄到 zz-pricing-b。
+	// 限制开：不走公开目录；全量可用 + 模型限制。
 	common.SetContextKey(tokenCtx, constant.ContextKeyTokenGroupLimitEnabled, true)
 	GetPricing(tokenCtx)
 	require.Equal(t, http.StatusOK, tokenRecorder.Code)

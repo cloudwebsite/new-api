@@ -583,6 +583,8 @@ func ListTokenModels(c *gin.Context) {
 		if len(expanded) > 0 {
 			ownerGroups = expanded
 		}
+	} else {
+		ownerGroups = intersectOwnerGroupsWithPublicCatalog(ownerGroups)
 	}
 
 	names := make([]string, 0)

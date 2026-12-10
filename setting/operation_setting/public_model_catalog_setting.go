@@ -12,7 +12,8 @@ const (
 	PublicModelCatalogGroupNamesOptionKey = "public_model_catalog.group_names"
 )
 
-// PublicModelCatalogSetting 控制匿名 /api/pricing 可见的渠道分组白名单。
+// PublicModelCatalogSetting 控制公开目录渠道分组白名单。
+// 仅在无业务 API 密钥，或带钥但渠道分组限制未开启时套用。
 type PublicModelCatalogSetting struct {
 	Enabled    bool     `json:"enabled"`
 	GroupNames []string `json:"group_names"`

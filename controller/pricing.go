@@ -39,7 +39,7 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 	return filtered
 }
 
-// filterPricingByPublicGroups 保留供旧测例/兼容；公开目录已不再按 group_names 白名单过滤。
+// filterPricingByPublicGroups 公开目录白名单：enable_groups 与名单有交或含 "all" 则保留。
 func filterPricingByPublicGroups(pricing []model.Pricing, allowed map[string]bool) []model.Pricing {
 	if len(pricing) == 0 {
 		return pricing
@@ -61,6 +61,46 @@ func filterPricingByPublicGroups(pricing []model.Pricing, allowed map[string]boo
 		}
 	}
 	return filtered
+}
+
+// intersectUsableGroupsByWhitelist 按渠道分组白名单再收窄 usable_group（空名单 → 空表）。
+func intersectUsableGroupsByWhitelist(usable map[string]string, allowed map[string]bool) map[string]string {
+	if len(usable) == 0 {
+		return map[string]string{}
+	}
+	if len(allowed) == 0 {
+		return map[string]string{}
+	}
+	out := make(map[string]string, len(allowed))
+	for group, desc := range usable {
+		if allowed[group] {
+			out[group] = desc
+		}
+	}
+	return out
+}
+
+// canUsePublicModelCatalog：无业务钥，或带钥但渠道分组限制未开。
+func canUsePublicModelCatalog(tokenID int, groupLimitOn bool) bool {
+	return tokenID == 0 || !groupLimitOn
+}
+
+// intersectOwnerGroupsWithPublicCatalog 限制关路径：公开目录开时按 group_names 收窄。
+func intersectOwnerGroupsWithPublicCatalog(ownerGroups []string) []string {
+	if !operation_setting.IsPublicModelCatalogEnabled() {
+		return ownerGroups
+	}
+	allow := operation_setting.GetPublicModelCatalogGroupNameSet()
+	if len(allow) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(ownerGroups))
+	for _, group := range ownerGroups {
+		if allow[group] {
+			out = append(out, group)
+		}
+	}
+	return out
 }
 
 // vendorsUsedByPricing 只保留当前定价行实际引用的厂商（含负 ID 展示厂商）。
@@ -161,11 +201,14 @@ func GetPricing(c *gin.Context) {
 	usableGroup := fullUsable
 	tokenID := c.GetInt("token_id")
 	groupLimitOn := tokenID > 0 && common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
-	if tokenID > 0 {
-		if groupLimitOn {
-			// 开关开：用户可用范围内全部模型（真实主卡）。
-			usableGroup = fullUsable
-		} else {
+	usePublicCatalog := canUsePublicModelCatalog(tokenID, groupLimitOn)
+	var publicGroupAllow map[string]bool
+
+	if groupLimitOn {
+		// 带钥且限制开：不走公开目录；全量可用分组。
+		usableGroup = fullUsable
+	} else {
+		if tokenID > 0 {
 			tokenUsable, err := pricingUsableGroupsForToken(c, fullUsable)
 			if err != nil {
 				common.ApiErrorT(c, "get user group failed")
@@ -173,12 +216,21 @@ func GetPricing(c *gin.Context) {
 			}
 			usableGroup = tokenUsable
 		}
+		if usePublicCatalog && operation_setting.IsPublicModelCatalogEnabled() {
+			publicGroupAllow = operation_setting.GetPublicModelCatalogGroupNameSet()
+			usableGroup = intersectUsableGroupsByWhitelist(usableGroup, publicGroupAllow)
+		}
 	}
+
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	if usePublicCatalog && operation_setting.IsPublicModelCatalogEnabled() {
+		// enable_groups 含 "all" 时与白名单语义对齐再滤一轮。
+		pricing = filterPricingByPublicGroups(pricing, publicGroupAllow)
+	}
 	if tokenID > 0 {
 		pricing = filterPricingByTokenLimits(c, pricing)
 	}
-	// 开：去掉额外展示；关 / 无业务钥：有额外则只留额外卡。与有无密钥无关的是「关」这套展示语义。
+	// 限制开：去掉额外展示；无钥或限制关：有额外则只留额外卡。
 	pricing = applyExtraDisplayPricingMode(pricing, groupLimitOn)
 
 	order := service.BuildModelSquareOrder(pricing)

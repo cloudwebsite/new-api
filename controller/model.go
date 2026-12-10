@@ -256,7 +256,7 @@ func ListModels(c *gin.Context, modelType int) {
 	ownerGroups := groups.ownerGroups
 	groupLimitOn := common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled)
 	if groupLimitOn {
-		// 开关开：用户可用范围内全部模型。
+		// 开关开：用户可用范围内全部模型；不走公开目录。
 		usable := service.GetUserUsableGroups(groups.userGroup)
 		expanded := make([]string, 0, len(usable))
 		for name := range usable {
@@ -269,6 +269,9 @@ func ListModels(c *gin.Context, modelType int) {
 		if len(expanded) > 0 {
 			ownerGroups = expanded
 		}
+	} else {
+		// 限制关：可走公开目录 group_names。
+		ownerGroups = intersectOwnerGroupsWithPublicCatalog(ownerGroups)
 	}
 	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
 	var tokenModelLimit map[string]bool

@@ -725,7 +725,7 @@ export function ApiKeysMutateDrawer({
                             </FormLabel>
                             <FormDescription className='text-xs'>
                               {t(
-                                'When enabled, this key can use all models and hides extra vendor cards and display-name aliases. When disabled, models with extra vendors show only the extra card.'
+                                'When enabled, this key can use all models and hides extra vendor cards and display-name aliases. When disabled, the key can use the public catalog if enabled.'
                               )}
                             </FormDescription>
                           </div>
