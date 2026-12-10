@@ -286,7 +286,7 @@ func RelaySwapFace(c *gin.Context, info *relaycommon.RelayInfo) *dto.MidjourneyR
 		service.AppendRelayLogAdminInfo(c, info, other)
 		model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
 			ChannelId: billingChannelId,
-			ModelName: modelName,
+			ModelName: service.LogStoredModelName(c, info, modelName),
 			TokenName: tokenName,
 			Quota:     midjourneyTask.Quota,
 			Content:   logContent,
@@ -665,7 +665,7 @@ func RelayMidjourneySubmit(c *gin.Context, relayInfo *relaycommon.RelayInfo) *dt
 		service.AppendRelayLogAdminInfo(c, relayInfo, other)
 		model.RecordConsumeLog(c, relayInfo.UserId, model.RecordConsumeLogParams{
 			ChannelId: billingChannelId,
-			ModelName: modelName,
+			ModelName: service.LogStoredModelName(c, relayInfo, modelName),
 			TokenName: tokenName,
 			Quota:     midjourneyTask.Quota,
 			Content:   logContent,

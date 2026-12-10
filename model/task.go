@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -86,6 +87,8 @@ type Properties struct {
 	Input             string `json:"input"`
 	UpstreamModelName string `json:"upstream_model_name,omitempty"`
 	OriginModelName   string `json:"origin_model_name,omitempty"`
+	// ClientFacingModelName 是客户端入站名（传别名则别名，传真名则真名）；供异步结算写日志。
+	ClientFacingModelName string `json:"client_facing_model_name,omitempty"`
 }
 
 func (m *Properties) Scan(val any) error {
@@ -291,6 +294,9 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 		}
 		if relayInfo.OriginModelName != "" {
 			properties.OriginModelName = relayInfo.OriginModelName
+		}
+		if facing := strings.TrimSpace(relayInfo.ClientFacingModelName); facing != "" {
+			properties.ClientFacingModelName = facing
 		}
 	}
 

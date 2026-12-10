@@ -241,10 +241,7 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
 	}
 
-	logModel := modelName
-	if facing := strings.TrimSpace(common.GetContextKeyString(ctx, constant.ContextKeyClientFacingModel)); facing != "" {
-		logModel = facing
-	}
+	logModel := LogStoredModelName(ctx, relayInfo, modelName)
 	logContent = append(logContent, extraContent...)
 	other := GenerateWssOtherInfo(ctx, relayInfo, usage, modelRatio, groupRatio,
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
@@ -383,10 +380,7 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
 	}
 
-	logModel := billingModelName
-	if facing := strings.TrimSpace(common.GetContextKeyString(ctx, constant.ContextKeyClientFacingModel)); facing != "" {
-		logModel = facing
-	}
+	logModel := LogStoredModelName(ctx, relayInfo, billingModelName)
 	logContent = append(logContent, extraContent...)
 	other := GenerateAudioOtherInfo(ctx, relayInfo, usage, modelRatio, groupRatio,
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)

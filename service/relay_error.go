@@ -84,7 +84,7 @@ func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 	}
 	userId := c.GetInt("id")
 	tokenName := c.GetString("token_name")
-	modelName := c.GetString("original_model")
+	modelName := LogStoredModelName(c, relayInfo)
 	tokenId := c.GetInt("token_id")
 	userGroup := c.GetString("group")
 	other := model.NewLogOther()

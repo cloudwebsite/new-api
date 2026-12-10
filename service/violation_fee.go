@@ -149,7 +149,7 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:      relayInfo.ChannelId,
-		ModelName:      relayInfo.OriginModelName,
+		ModelName:      LogStoredModelName(ctx, relayInfo),
 		TokenName:      tokenName,
 		Quota:          feeQuota,
 		Content:        []*common.Message{common.NewMessage("Violation fee charged")},

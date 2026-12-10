@@ -101,6 +101,10 @@ type RelayInfo struct {
 	OriginModelName        string
 	ResponseModel          *ResponseModel
 
+	// ClientFacingModelName 是解别名前的客户端入站名（别名或真名均可）。
+	// 消费日志存此字段：传什么记什么，不会把真名改写成别名。
+	ClientFacingModelName string
+
 	// BillingModelName is the pricing identity for this request. It is kept
 	// separate from OriginModelName and UpstreamModelName so virtual pricing
 	// aliases never participate in channel selection or upstream routing.
@@ -634,6 +638,7 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 	}
 	reasoningEffort := reasoningEffortFromRequest(request)
 	originModelName := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
+	clientFacingModelName := strings.TrimSpace(common.GetContextKeyString(c, constant.ContextKeyClientFacingModel))
 	info := &RelayInfo{
 		Request:         request,
 		ReasoningEffort: reasoningEffort,
@@ -645,7 +650,8 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 		UserQuota:  common.GetContextKeyInt(c, constant.ContextKeyUserQuota),
 		UserEmail:  common.GetContextKeyString(c, constant.ContextKeyUserEmail),
 
-		OriginModelName: originModelName,
+		OriginModelName:       originModelName,
+		ClientFacingModelName: clientFacingModelName,
 
 		TokenId:        common.GetContextKeyInt(c, constant.ContextKeyTokenId),
 		TokenKey:       common.GetContextKeyString(c, constant.ContextKeyTokenKey),

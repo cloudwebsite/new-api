@@ -1,9 +1,14 @@
 package service
 
 import (
+	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -73,4 +78,26 @@ func TestApplyModelMaskToPricingNoOp(t *testing.T) {
 	gotPricing, gotVendors := ApplyModelMaskToPricing(pricing, vendors)
 	assert.Equal(t, pricing, gotPricing)
 	assert.Equal(t, vendors, gotVendors)
+}
+
+func TestLogStoredModelNameUsesClientRequestNameAsIs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	// 传别名：日志存别名。
+	cAlias, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(cAlias, constant.ContextKeyClientFacingModel, "img-alias")
+	assert.Equal(t, "img-alias", LogStoredModelName(cAlias, &relaycommon.RelayInfo{OriginModelName: "qwen-image-plus"}, "qwen-image-plus"))
+
+	// 传真名：日志存真名，不改写成配置别名。
+	cReal, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(cReal, constant.ContextKeyClientFacingModel, "qwen-image-plus")
+	assert.Equal(t, "qwen-image-plus", LogStoredModelName(cReal, &relaycommon.RelayInfo{
+		OriginModelName:       "qwen-image-plus",
+		ClientFacingModelName: "qwen-image-plus",
+	}, "should-not-win"))
+
+	// 无入站名时才回退 fallback / OriginModelName。
+	cEmpty, _ := gin.CreateTestContext(httptest.NewRecorder())
+	assert.Equal(t, "task-facing", LogStoredModelName(cEmpty, &relaycommon.RelayInfo{OriginModelName: "real"}, "task-facing"))
+	assert.Equal(t, "real", LogStoredModelName(nil, &relaycommon.RelayInfo{OriginModelName: "real"}))
 }

@@ -18,7 +18,10 @@ type ModelProbeState struct {
 	LastSuccess      bool   `json:"last_success" gorm:"not null;default:0"`
 	LastCheckedAt    int64  `json:"last_checked_at" gorm:"bigint;not null;default:0;index"`
 	IgnoredWritten   bool   `json:"ignored_written" gorm:"not null;default:0"`
-	UpdatedAt        int64  `json:"updated_at" gorm:"bigint;not null;default:0;index"`
+	// Delisted means the daily probe removed this model from the channel models
+	// list after a failure. Delisted models keep being probed until ignored.
+	Delisted  bool  `json:"delisted" gorm:"not null;default:0;index"`
+	UpdatedAt int64 `json:"updated_at" gorm:"bigint;not null;default:0;index"`
 }
 
 func (ModelProbeState) TableName() string {
@@ -37,6 +40,14 @@ func GetModelProbeState(channelID int, modelName string) (*ModelProbeState, erro
 	return &state, nil
 }
 
+// ListDelistedModelProbeStates returns probe rows still marked delisted so the
+// daily probe can keep checking models removed from channel.Models.
+func ListDelistedModelProbeStates() ([]ModelProbeState, error) {
+	var states []ModelProbeState
+	err := DB.Where("delisted = ?", true).Find(&states).Error
+	return states, err
+}
+
 func UpsertModelProbeState(state *ModelProbeState) error {
 	if state == nil || state.ChannelID <= 0 || state.ModelName == "" {
 		return common.NewMessage("Invalid model probe state")
@@ -53,14 +64,16 @@ func UpsertModelProbeState(state *ModelProbeState) error {
 			"last_success",
 			"last_checked_at",
 			"ignored_written",
+			"delisted",
 			"updated_at",
 		}),
 	}).Create(state).Error
 }
 
 // DeleteModelProbeStatesOlderThan removes rows that have not been updated recently.
+// Delisted rows are kept so failed models remain discoverable for later probes.
 func DeleteModelProbeStatesOlderThan(cutoffUnix int64) (int64, error) {
-	result := DB.Where("updated_at > 0 AND updated_at < ?", cutoffUnix).Delete(&ModelProbeState{})
+	result := DB.Where("updated_at > 0 AND updated_at < ? AND delisted = ?", cutoffUnix, false).Delete(&ModelProbeState{})
 	return result.RowsAffected, result.Error
 }
 

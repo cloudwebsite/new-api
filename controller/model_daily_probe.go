@@ -44,6 +44,8 @@ type modelDailyProbeSummary struct {
 	Failed           int    `json:"failed"`
 	Skipped          int    `json:"skipped"`
 	IgnoredWritten   int    `json:"ignored_written"`
+	Delisted         int    `json:"delisted"`
+	Restored         int    `json:"restored"`
 	TargetCount      int    `json:"target_count"`
 	ChannelCount     int    `json:"channel_count"`
 	FailureThreshold int    `json:"failure_threshold"`
@@ -127,6 +129,8 @@ func runModelDailyProbeTask(ctx context.Context, manual bool, report func(proces
 		succeeded      bool
 		skipped        bool
 		ignoredWritten bool
+		delisted       bool
+		restored       bool
 	}
 
 	concurrency := setting.Concurrency
@@ -162,6 +166,7 @@ func runModelDailyProbeTask(ctx context.Context, manual bool, report func(proces
 	}()
 
 	processed := 0
+	modelsChanged := false
 	for outcome := range results {
 		processed++
 		if outcome.skipped {
@@ -176,10 +181,21 @@ func runModelDailyProbeTask(ctx context.Context, manual bool, report func(proces
 			if outcome.ignoredWritten {
 				summary.IgnoredWritten++
 			}
+			if outcome.delisted {
+				summary.Delisted++
+				modelsChanged = true
+			}
+			if outcome.restored {
+				summary.Restored++
+				modelsChanged = true
+			}
 		}
 		if report != nil {
 			report(processed, len(targets))
 		}
+	}
+	if modelsChanged {
+		refreshChannelRuntimeCache()
 	}
 
 	cutoff := time.Now().AddDate(0, 0, -30).Unix()
@@ -205,6 +221,18 @@ func modelDailyProbeAlreadyRanToday(runDate string) bool {
 }
 
 func collectModelDailyProbeTargets(channels []*model.Channel) []modelDailyProbeTarget {
+	delistedByChannel := map[int][]string{}
+	if states, err := model.ListDelistedModelProbeStates(); err != nil {
+		common.SysLog(common.LogText("failed to list delisted model probe states: %v", err))
+	} else {
+		for _, state := range states {
+			delistedByChannel[state.ChannelID] = append(delistedByChannel[state.ChannelID], state.ModelName)
+		}
+	}
+	return collectModelDailyProbeTargetsWithDelisted(channels, delistedByChannel)
+}
+
+func collectModelDailyProbeTargetsWithDelisted(channels []*model.Channel, delistedByChannel map[int][]string) []modelDailyProbeTarget {
 	targets := make([]modelDailyProbeTarget, 0)
 	for _, channel := range channels {
 		if channel == nil {
@@ -217,7 +245,8 @@ func collectModelDailyProbeTargets(channels []*model.Channel) []modelDailyProbeT
 			continue
 		}
 		ignored := channel.GetOtherSettings().UpstreamModelUpdateIgnoredModels
-		for _, modelName := range normalizeModelNames(channel.GetModels()) {
+		modelNames := mergeModelNames(channel.GetModels(), delistedByChannel[channel.Id])
+		for _, modelName := range modelNames {
 			if isUpstreamModelIgnored(modelName, ignored) {
 				continue
 			}
@@ -329,6 +358,8 @@ func probeOneModelDailyTarget(ctx context.Context, target modelDailyProbeTarget,
 	succeeded      bool
 	skipped        bool
 	ignoredWritten bool
+	delisted       bool
+	restored       bool
 }) {
 	channel := target.Channel
 	if channel == nil || target.ModelName == "" {
@@ -380,10 +411,22 @@ func probeOneModelDailyTarget(ctx context.Context, target modelDailyProbeTarget,
 	if state != nil {
 		next.ID = state.ID
 		next.IgnoredWritten = state.IgnoredWritten
+		next.Delisted = state.Delisted
 	}
 	if success {
 		next.ConsecutiveFails = 0
 		next.LastSuccess = true
+		if next.Delisted {
+			restored, restoreErr := restoreChannelPublishedModel(channel.Id, target.ModelName)
+			if restoreErr != nil {
+				common.SysLog(common.LogText("failed to restore delisted model: channel_id=%d model=%s err=%v", channel.Id, target.ModelName, restoreErr))
+			} else {
+				next.Delisted = false
+				if restored {
+					outcome.restored = true
+				}
+			}
+		}
 	} else {
 		fails := 0
 		if state != nil {
@@ -391,6 +434,16 @@ func probeOneModelDailyTarget(ctx context.Context, target modelDailyProbeTarget,
 		}
 		next.ConsecutiveFails = fails + 1
 		next.LastSuccess = false
+		// Any failure takes the model offline immediately; keep probing until ignored.
+		removed, removeErr := removeChannelPublishedModel(channel.Id, target.ModelName)
+		if removeErr != nil {
+			common.SysLog(common.LogText("failed to delist model after probe failure: channel_id=%d model=%s err=%v", channel.Id, target.ModelName, removeErr))
+		} else {
+			next.Delisted = true
+			if removed {
+				outcome.delisted = true
+			}
+		}
 		if next.ConsecutiveFails >= threshold {
 			written, writeErr := appendChannelIgnoredUpstreamModel(channel.Id, target.ModelName)
 			if writeErr != nil {
@@ -412,6 +465,64 @@ func probeOneModelDailyTarget(ctx context.Context, target modelDailyProbeTarget,
 func channelProbeLock(channelID int) *sync.Mutex {
 	actual, _ := modelDailyProbeChannelLocks.LoadOrStore(channelID, &sync.Mutex{})
 	return actual.(*sync.Mutex)
+}
+
+func removeChannelPublishedModel(channelID int, modelName string) (bool, error) {
+	modelName = strings.TrimSpace(modelName)
+	if channelID <= 0 || modelName == "" {
+		return false, fmt.Errorf("invalid channel or model")
+	}
+	lock := channelProbeLock(channelID)
+	lock.Lock()
+	defer lock.Unlock()
+
+	channel, err := model.GetChannelById(channelID, true)
+	if err != nil {
+		return false, err
+	}
+	originModels := normalizeModelNames(channel.GetModels())
+	nextModels := subtractModelNames(originModels, []string{modelName})
+	if len(originModels) == len(nextModels) {
+		return false, nil
+	}
+	channel.Models = strings.Join(nextModels, ",")
+	if err := model.DB.Model(&model.Channel{}).Where("id = ?", channel.Id).Update("models", channel.Models).Error; err != nil {
+		return false, err
+	}
+	if err := channel.UpdateAbilities(nil); err != nil {
+		return true, err
+	}
+	model.BumpSyncTopic(model.SyncTopicChannels)
+	return true, nil
+}
+
+func restoreChannelPublishedModel(channelID int, modelName string) (bool, error) {
+	modelName = strings.TrimSpace(modelName)
+	if channelID <= 0 || modelName == "" {
+		return false, fmt.Errorf("invalid channel or model")
+	}
+	lock := channelProbeLock(channelID)
+	lock.Lock()
+	defer lock.Unlock()
+
+	channel, err := model.GetChannelById(channelID, true)
+	if err != nil {
+		return false, err
+	}
+	originModels := normalizeModelNames(channel.GetModels())
+	nextModels := mergeModelNames(originModels, []string{modelName})
+	if len(originModels) == len(nextModels) {
+		return false, nil
+	}
+	channel.Models = strings.Join(nextModels, ",")
+	if err := model.DB.Model(&model.Channel{}).Where("id = ?", channel.Id).Update("models", channel.Models).Error; err != nil {
+		return false, err
+	}
+	if err := channel.UpdateAbilities(nil); err != nil {
+		return true, err
+	}
+	model.BumpSyncTopic(model.SyncTopicChannels)
+	return true, nil
 }
 
 func appendChannelIgnoredUpstreamModel(channelID int, modelName string) (bool, error) {

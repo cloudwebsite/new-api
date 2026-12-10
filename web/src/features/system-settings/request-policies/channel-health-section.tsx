@@ -668,7 +668,7 @@ export function ChannelHealthSection({
             <h4 className='text-sm font-medium'>{t('Daily chat model probe')}</h4>
             <p className='text-muted-foreground text-sm'>
               {t(
-                'Once a day, send a non-streaming ping to each chat model. After consecutive failures reach the threshold, append the exact model name to that channel ignored upstream models list.'
+                'Once a day, send a non-streaming ping to each published or previously delisted chat model (ignored models are skipped). The first failure removes the model from the channel list; after consecutive failures reach the threshold, append the exact model name to that channel ignored upstream models list. A later success restores a delisted model.'
               )}
             </p>
             <SettingsFormGrid>
@@ -741,7 +741,7 @@ export function ChannelHealthSection({
                         </FormControl>
                         <FormDescription>
                           {t(
-                            'Append the model to ignored upstream models after this many consecutive failures'
+                            'The first failure delists the model; after this many consecutive failures, append it to ignored upstream models and stop probing'
                           )}
                         </FormDescription>
                         <FormMessage />

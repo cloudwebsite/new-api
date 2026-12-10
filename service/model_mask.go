@@ -4,7 +4,11 @@ import (
 	"strings"
 
 	"github.com/MoeForge/moego/ojson"
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/gin-gonic/gin"
 )
 
 // ClientFacingModelName used to globally remask real names. Extra-display aliases
@@ -12,6 +16,36 @@ import (
 // already store the client-facing name, so this hook is a passthrough.
 func ClientFacingModelName(name string) string {
 	return name
+}
+
+// LogStoredModelName 消费/错误日志落库用的模型名。
+// 规则：存客户端实际传入名——传别名则别名，传真名则真名；不把真名回写成别名。
+// 取值顺序：ContextKeyClientFacingModel → RelayInfo.ClientFacingModelName → fallbacks → OriginModelName。
+func LogStoredModelName(c *gin.Context, info *relaycommon.RelayInfo, fallbacks ...string) string {
+	if c != nil {
+		if facing := strings.TrimSpace(common.GetContextKeyString(c, constant.ContextKeyClientFacingModel)); facing != "" {
+			return facing
+		}
+	}
+	if info != nil {
+		if facing := strings.TrimSpace(info.ClientFacingModelName); facing != "" {
+			return facing
+		}
+	}
+	for _, name := range fallbacks {
+		if name = strings.TrimSpace(name); name != "" {
+			return name
+		}
+	}
+	if info != nil {
+		if name := strings.TrimSpace(info.OriginModelName); name != "" {
+			return name
+		}
+	}
+	if c != nil {
+		return strings.TrimSpace(c.GetString("original_model"))
+	}
+	return ""
 }
 
 // RewriteResponseModelJSON sets the top-level model field to the client-facing name

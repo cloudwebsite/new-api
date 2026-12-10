@@ -82,9 +82,13 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		other.SetAdmin("request_plugins", info.RequestPluginSteps)
 	}
 	appendRequestPluginRecord(info, other)
+	taskFacing := ""
+	if task != nil {
+		taskFacing = task.Properties.ClientFacingModelName
+	}
 	model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
 		ChannelId: info.ChannelId,
-		ModelName: info.OriginModelName,
+		ModelName: LogStoredModelName(c, info, taskFacing),
 		TokenName: tokenName,
 		Quota:     info.PriceData.Quota,
 		Content:   logContent,
@@ -254,12 +258,13 @@ func taskBillingContextPriceData(bc *model.TaskBillingContext) *types.PriceData 
 	return priceData
 }
 
-// taskModelName 从 BillingContext 或 Properties 中获取模型名称。
+// taskModelName 消费/退款日志用的模型名：用提交时客户端传入名；计费仍用 OriginModelName。
 func taskModelName(task *model.Task) string {
+	billingName := task.Properties.OriginModelName
 	if bc := task.PrivateData.BillingContext; bc != nil && bc.OriginModelName != "" {
-		return bc.OriginModelName
+		billingName = bc.OriginModelName
 	}
-	return task.Properties.OriginModelName
+	return LogStoredModelName(nil, nil, task.Properties.ClientFacingModelName, billingName)
 }
 
 // RefundTaskQuota 统一的任务失败退款逻辑。

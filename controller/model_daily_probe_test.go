@@ -62,10 +62,36 @@ func TestCollectModelDailyProbeTargetsSkipsManualDisabledAndIgnored(t *testing.T
 		Models: "gpt-4o-mini",
 	}
 
-	targets := collectModelDailyProbeTargets([]*model.Channel{enabled, manualDisabled})
+	targets := collectModelDailyProbeTargetsWithDelisted([]*model.Channel{enabled, manualDisabled}, nil)
 	require.Len(t, targets, 1)
 	assert.Equal(t, "gpt-4o", targets[0].ModelName)
 	assert.Equal(t, string(constant.EndpointTypeOpenAI), targets[0].EndpointType)
+}
+
+func TestCollectModelDailyProbeTargetsIncludesDelistedSkipsIgnored(t *testing.T) {
+	t.Parallel()
+
+	channel := &model.Channel{
+		Id:     3,
+		Type:   constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled,
+		Models: "gpt-4o",
+	}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		UpstreamModelUpdateIgnoredModels: []string{"ignored-delisted"},
+	})
+
+	targets := collectModelDailyProbeTargetsWithDelisted(
+		[]*model.Channel{channel},
+		map[int][]string{
+			3: {"delisted-chat", "ignored-delisted", "text-embedding-3-small"},
+		},
+	)
+	names := make([]string, 0, len(targets))
+	for _, target := range targets {
+		names = append(names, target.ModelName)
+	}
+	assert.ElementsMatch(t, []string{"gpt-4o", "delisted-chat"}, names)
 }
 
 func TestBuildTestRequestWithPromptUsesPing(t *testing.T) {

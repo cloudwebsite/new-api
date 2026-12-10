@@ -350,6 +350,41 @@ func TestLogTaskConsumptionIncludesTieredSnapshotUsageFacts(t *testing.T) {
 	assert.Contains(t, log.Content, "seconds: 5")
 }
 
+func TestLogTaskConsumptionStoresClientRequestNameAsIs(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 42, 42
+	seedUser(t, userID, 10_000)
+	seedChannel(t, channelID)
+
+	price := types.PriceData{
+		ModelPrice:     0.02,
+		Quota:          100,
+		GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1},
+	}
+
+	// 传别名 → 日志别名。
+	taskAlias := makeTask(userID, channelID, 100, 0, BillingSourceWallet, 0)
+	taskAlias.Properties.OriginModelName = "qwen-image-plus"
+	taskAlias.Properties.ClientFacingModelName = "img-alias-01"
+	logAlias := callLogTaskConsumption(t, &relaycommon.RelayInfo{
+		UserId: userID, OriginModelName: "qwen-image-plus", ClientFacingModelName: "img-alias-01",
+		UsingGroup: "default", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channelID},
+		TaskRelayInfo: &relaycommon.TaskRelayInfo{Action: "GENERATE"}, PriceData: price,
+	}, taskAlias)
+	assert.Equal(t, "img-alias-01", logAlias.ModelName)
+
+	// 传真名 → 日志真名。
+	taskReal := makeTask(userID, channelID, 100, 0, BillingSourceWallet, 0)
+	taskReal.Properties.OriginModelName = "qwen-image-plus"
+	taskReal.Properties.ClientFacingModelName = "qwen-image-plus"
+	logReal := callLogTaskConsumption(t, &relaycommon.RelayInfo{
+		UserId: userID, OriginModelName: "qwen-image-plus", ClientFacingModelName: "qwen-image-plus",
+		UsingGroup: "default", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channelID},
+		TaskRelayInfo: &relaycommon.TaskRelayInfo{Action: "GENERATE"}, PriceData: price,
+	}, taskReal)
+	assert.Equal(t, "qwen-image-plus", logReal.ModelName)
+}
+
 func TestLogTaskConsumptionWithoutSnapshotKeepsRatioMode(t *testing.T) {
 	truncate(t)
 	const userID, channelID = 41, 41
