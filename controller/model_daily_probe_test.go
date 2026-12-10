@@ -26,7 +26,17 @@ func TestLooksLikeNonChatModel(t *testing.T) {
 
 	assert.True(t, looksLikeNonChatModel("text-embedding-3-small"))
 	assert.True(t, looksLikeNonChatModel("bge-m3"))
+	assert.True(t, looksLikeNonChatModel("dall-e-3"))
+	assert.True(t, looksLikeNonChatModel("whisper-1"))
+	assert.True(t, looksLikeNonChatModel("tts-1-hd"))
+	assert.True(t, looksLikeNonChatModel("gemini-2.5-flash-preview-tts"))
+	assert.True(t, looksLikeNonChatModel("gpt-4o-audio-preview"))
+	assert.True(t, looksLikeNonChatModel("gpt-4o-realtime-preview"))
+	assert.True(t, looksLikeNonChatModel("sora-2"))
+	assert.True(t, looksLikeNonChatModel("veo-3"))
 	assert.False(t, looksLikeNonChatModel("gpt-4o"))
+	assert.False(t, looksLikeNonChatModel("claude-3-5-sonnet"))
+	assert.False(t, looksLikeNonChatModel("gemini-2.5-flash"))
 }
 
 func TestResolveChatProbeEndpointPrefersChatEndpoints(t *testing.T) {
@@ -40,6 +50,26 @@ func TestResolveChatProbeEndpointPrefersChatEndpoints(t *testing.T) {
 	endpoint, ok = resolveChatProbeEndpoint(channel, "text-embedding-3-small")
 	assert.False(t, ok)
 	assert.Empty(t, endpoint)
+
+	endpoint, ok = resolveChatProbeEndpoint(channel, "whisper-1")
+	assert.False(t, ok)
+	assert.Empty(t, endpoint)
+
+	endpoint, ok = resolveChatProbeEndpoint(channel, "sora-2")
+	assert.False(t, ok)
+	assert.Empty(t, endpoint)
+
+	gemini := &model.Channel{Type: constant.ChannelTypeGemini}
+	endpoint, ok = resolveChatProbeEndpoint(gemini, "gemini-2.5-flash-preview-tts")
+	assert.False(t, ok)
+	assert.Empty(t, endpoint)
+
+	endpoint, ok = resolveChatProbeEndpoint(gemini, "gemini-2.5-flash")
+	require.True(t, ok)
+	assert.Contains(t, []string{
+		string(constant.EndpointTypeGemini),
+		string(constant.EndpointTypeOpenAI),
+	}, endpoint)
 }
 
 func TestCollectModelDailyProbeTargetsSkipsManualDisabledAndIgnored(t *testing.T) {

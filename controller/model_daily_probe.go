@@ -281,6 +281,7 @@ func isUnsupportedModelDailyProbeChannel(channel *model.Channel) bool {
 		constant.ChannelTypeJimeng,
 		constant.ChannelTypeDoubaoVideo,
 		constant.ChannelTypeVidu,
+		constant.ChannelTypeSora,
 		constant.ChannelTypeTaskPlugin,
 	}
 	plugin, bound := service.PluginOfChannel(channel)
@@ -322,13 +323,47 @@ func endpointTypesForProbe(channel *model.Channel, modelName string) []constant.
 	return common.GetEndpointTypesByChannelType(channel.Type, modelName)
 }
 
+// looksLikeNonChatModel 判断模型是否明显不是文本对话型（图/音/视频/向量等），
+// 每日探测只覆盖聊天端点，这类名字直接跳过，避免用 chat ping 误测。
 func looksLikeNonChatModel(modelName string) bool {
-	lower := strings.ToLower(modelName)
+	lower := strings.ToLower(strings.TrimSpace(modelName))
+	if lower == "" {
+		return true
+	}
+	if common.IsImageGenerationModel(modelName) {
+		return true
+	}
+	// 向量 / 重排 / 审核
 	if strings.Contains(lower, "embedding") ||
 		strings.HasPrefix(lower, "m3e") ||
 		strings.Contains(lower, "bge-") ||
 		strings.Contains(lower, "rerank") ||
-		common.IsImageGenerationModel(modelName) {
+		strings.Contains(lower, "moderation") {
+		return true
+	}
+	// 语音：TTS / ASR / realtime audio
+	if strings.Contains(lower, "whisper") ||
+		strings.Contains(lower, "tts") ||
+		strings.Contains(lower, "speech") ||
+		strings.Contains(lower, "audio") ||
+		strings.Contains(lower, "realtime") ||
+		strings.Contains(lower, "asr") {
+		return true
+	}
+	// 视频 / 多媒体生成
+	if strings.Contains(lower, "video") ||
+		strings.HasPrefix(lower, "sora") ||
+		strings.Contains(lower, "sora-") ||
+		strings.HasPrefix(lower, "veo") ||
+		strings.Contains(lower, "kling") ||
+		strings.Contains(lower, "runway") ||
+		strings.Contains(lower, "luma") ||
+		strings.Contains(lower, "hailuo") ||
+		strings.Contains(lower, "vidu") ||
+		strings.Contains(lower, "jimeng") ||
+		strings.Contains(lower, "-i2v") ||
+		strings.Contains(lower, "t2v") ||
+		(strings.Contains(lower, "wan2.") && strings.Contains(lower, "i2v")) {
 		return true
 	}
 	return false

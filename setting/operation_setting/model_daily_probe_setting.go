@@ -28,7 +28,7 @@ type ModelDailyProbeSetting struct {
 }
 
 var modelDailyProbeSetting = ModelDailyProbeSetting{
-	Enabled:          false,
+	Enabled:          true,
 	Hour:             DefaultModelDailyProbeHour,
 	FailureThreshold: DefaultModelDailyProbeFailureThreshold,
 	Concurrency:      DefaultModelDailyProbeConcurrency,

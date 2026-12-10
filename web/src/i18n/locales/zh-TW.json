@@ -4601,6 +4601,7 @@
     "On or off": "開關",
     "Once a day, send a non-streaming ping to each chat model. After consecutive failures reach the threshold, append the exact model name to that channel ignored upstream models list.": "每天向各對話模型發送一次非串流 ping。連續失敗達到閾值後，把精確模型名追加到該渠道的已忽略上游模型清單。",
     "Once a day, send a non-streaming ping to each published or previously delisted chat model (ignored models are skipped). The first failure removes the model from the channel list; after consecutive failures reach the threshold, append the exact model name to that channel ignored upstream models list. A later success restores a delisted model.": "每天向已上架或先前探測下架的對話模型發送一次非串流 ping（忽略清單中的模型不探測）。首次失敗即從渠道模型清單下架；連續失敗達到閾值後，把精確模型名追加到該渠道的已忽略上游模型清單並停止探測。之後探測成功會重新上架。",
+    "Once a day, send a non-streaming ping to each published or previously delisted text chat model only (image, audio, video, embedding and similar non-chat models are skipped; ignored models are also skipped). The first failure removes the model from the channel list; after consecutive failures reach the threshold, append the exact model name to that channel ignored upstream models list. A later success restores a delisted model.": "每天一次，僅對已發布或曾下架的文字對話模型發送非串流探測（圖片、語音、影片、向量等非對話模型略過；忽略清單中的模型也略過）。首次失敗會將該模型從渠道模型清單移除；連續失敗達到閾值後，把精確模型名寫入該渠道的上游忽略清單。之後探測成功會恢復已下架模型。",
     "One API": "One API",
     "One domain per line": "每行一個域名",
     "One domain per line (only used when domain restriction is enabled)": "每行一個域名 (僅在啟用域名限制時使用)",

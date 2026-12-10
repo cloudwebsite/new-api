@@ -57,7 +57,7 @@ export const defaultRequestPolicySettings: RequestPolicySettings = {
   'monitor_setting.auto_test_channel_minutes': 10,
   'monitor_setting.channel_test_concurrency': 1,
   'monitor_setting.channel_test_mode': 'scheduled_all',
-  'model_daily_probe_setting.enabled': false,
+  'model_daily_probe_setting.enabled': true,
   'model_daily_probe_setting.hour': 4,
   'model_daily_probe_setting.failure_threshold': 3,
   'model_daily_probe_setting.concurrency': 2,

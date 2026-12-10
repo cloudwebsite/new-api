@@ -668,7 +668,7 @@ export function ChannelHealthSection({
             <h4 className='text-sm font-medium'>{t('Daily chat model probe')}</h4>
             <p className='text-muted-foreground text-sm'>
               {t(
-                'Once a day, send a non-streaming ping to each published or previously delisted chat model (ignored models are skipped). The first failure removes the model from the channel list; after consecutive failures reach the threshold, append the exact model name to that channel ignored upstream models list. A later success restores a delisted model.'
+                'Once a day, send a non-streaming ping to each published or previously delisted text chat model only (image, audio, video, embedding and similar non-chat models are skipped; ignored models are also skipped). The first failure removes the model from the channel list; after consecutive failures reach the threshold, append the exact model name to that channel ignored upstream models list. A later success restores a delisted model.'
               )}
             </p>
             <SettingsFormGrid>
