@@ -60,6 +60,18 @@ func RebuildExtraDisplayAliasCache(contributions []ExtraDisplayContribution) {
 	extraDisplayAliasMu.Unlock()
 }
 
+// refreshExtraDisplayAliasCacheFromDB reloads alias→real from enabled channels.
+// 渠道保存后 InitChannelCache 必须立刻调用：入站解别名不能等下一次 GetPricing。
+func refreshExtraDisplayAliasCacheFromDB() {
+	contributions, err := CollectExtraDisplayContributions()
+	if err != nil {
+		common.SysLog(common.LogText("CollectExtraDisplayContributions error: %v", err))
+		RebuildExtraDisplayAliasCache(nil)
+		return
+	}
+	RebuildExtraDisplayAliasCache(contributions)
+}
+
 // ResolveExtraDisplayAlias returns the real model name for a client-facing alias.
 func ResolveExtraDisplayAlias(name string) (string, bool) {
 	name = strings.TrimSpace(name)

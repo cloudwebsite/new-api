@@ -331,12 +331,6 @@ func TestTokenModelLimitAllowsExemptAtNameByFullName(t *testing.T) {
 
 func TestDistributeAcceptsExtraDisplayAliasAndRealName(t *testing.T) {
 	require.NoError(t, i18n.Init())
-	model.RebuildExtraDisplayAliasCache([]model.ExtraDisplayContribution{{
-		ChannelID: 1,
-		VendorID:  2,
-		RealNames: []string{"gpt-4o-mini"},
-		Aliases:   map[string]string{"gpt-4o-mini": "m-02"},
-	}})
 	t.Cleanup(func() { model.RebuildExtraDisplayAliasCache(nil) })
 
 	db := setupChannelRoutingTestDB(t, "sqlite")
@@ -347,6 +341,11 @@ func TestDistributeAcceptsExtraDisplayAliasAndRealName(t *testing.T) {
 		Models: "gpt-4o-mini",
 		Status: common.ChannelStatusEnabled,
 	}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		ExtraDisplayVendorID:   -1016,
+		ExtraDisplayModelNames: []string{"gpt-4o-mini"},
+		ExtraDisplayAliases:    map[string]string{"gpt-4o-mini": "m-02"},
+	})
 	require.NoError(t, db.Create(channel).Error)
 	require.NoError(t, channel.AddAbilities(db))
 	common.MemoryCacheEnabled = true
@@ -383,6 +382,39 @@ func TestDistributeAcceptsExtraDisplayAliasAndRealName(t *testing.T) {
 	realW := httptest.NewRecorder()
 	router.ServeHTTP(realW, realReq)
 	require.Equal(t, http.StatusNoContent, realW.Code, realW.Body.String())
+
+	// 渠道分组限制开：别名与真名仍可调用。
+	router.POST("/v1/chat/completions/group-limit-alias", func(c *gin.Context) {
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyTokenGroupLimitEnabled, true)
+	}, Distribute(), func(c *gin.Context) {
+		assert.Equal(t, "gpt-4o-mini", common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+		assert.Equal(t, "m-02", common.GetContextKeyString(c, constant.ContextKeyClientFacingModel))
+		c.Status(http.StatusNoContent)
+	})
+	limitAliasReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions/group-limit-alias", strings.NewReader(`{"model":"m-02"}`))
+	limitAliasReq.Header.Set("Content-Type", "application/json")
+	limitAliasReq.Header.Set("Accept-Language", "en")
+	limitAliasW := httptest.NewRecorder()
+	router.ServeHTTP(limitAliasW, limitAliasReq)
+	require.Equal(t, http.StatusNoContent, limitAliasW.Code, limitAliasW.Body.String())
+
+	router.POST("/v1/chat/completions/group-limit-real", func(c *gin.Context) {
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyTokenGroupLimitEnabled, true)
+	}, Distribute(), func(c *gin.Context) {
+		assert.Equal(t, "gpt-4o-mini", common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+		assert.Equal(t, "gpt-4o-mini", common.GetContextKeyString(c, constant.ContextKeyClientFacingModel))
+		c.Status(http.StatusNoContent)
+	})
+	limitRealReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions/group-limit-real", strings.NewReader(`{"model":"gpt-4o-mini"}`))
+	limitRealReq.Header.Set("Content-Type", "application/json")
+	limitRealReq.Header.Set("Accept-Language", "en")
+	limitRealW := httptest.NewRecorder()
+	router.ServeHTTP(limitRealW, limitRealReq)
+	require.Equal(t, http.StatusNoContent, limitRealW.Code, limitRealW.Body.String())
 }
 
 func TestTokenModelLimitAllowsExtraDisplayAlias(t *testing.T) {

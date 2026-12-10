@@ -54,17 +54,7 @@ func Distribute() func(c *gin.Context) {
 		if modelRequest != nil && modelRequest.Model != "" {
 			clientFacing := strings.TrimSpace(modelRequest.Model)
 			common.SetContextKey(c, constant.ContextKeyClientFacingModel, clientFacing)
-			// 渠道分组限制开关开：不接受额外展示别名入站。
-			if common.GetContextKeyBool(c, constant.ContextKeyTokenGroupLimitEnabled) {
-				if _, isAlias := service.UnmaskModelID(clientFacing); isAlias {
-					usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
-					abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
-						"Group": usingGroup,
-						"Model": clientFacing,
-					}))
-					return
-				}
-			}
+			// 限制开/关都解别名：真名与额外展示别名均可调用；日志仍存客户端原名。
 			resolved, rejected := resolveInboundModelName(c, modelRequest.Model)
 			if rejected {
 				// Legacy path: real keywords are no longer rejected for extra-display aliases.

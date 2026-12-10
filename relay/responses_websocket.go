@@ -277,16 +277,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	}
 	clientFacing := strings.TrimSpace(modelName)
 	common.SetContextKey(c, appconstant.ContextKeyClientFacingModel, clientFacing)
-	if common.GetContextKeyBool(c, appconstant.ContextKeyTokenGroupLimitEnabled) {
-		if _, isAlias := service.UnmaskModelID(clientFacing); isAlias {
-			return types.NewErrorWithStatusCode(
-				fmt.Errorf("token is not allowed to use display alias %s", clientFacing),
-				types.ErrorCodeAccessDenied,
-				http.StatusForbidden,
-				types.ErrOptionWithSkipRetry(),
-			)
-		}
-	}
+	// 限制开/关都解别名：真名与额外展示别名均可调用；日志仍存客户端原名。
 	resolved, rejected := service.ResolveInboundModelID(modelName)
 	if rejected {
 		return types.NewErrorWithStatusCode(

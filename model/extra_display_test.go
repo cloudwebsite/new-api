@@ -3,6 +3,8 @@ package model
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -168,4 +170,42 @@ func TestStripExtraDisplayPricingCards(t *testing.T) {
 	assert.Equal(t, "gpt-4o", got[0].ModelName)
 	assert.Equal(t, -1012, got[0].VendorID)
 	assert.Equal(t, "gpt-4o-mini", got[1].ModelName)
+}
+
+func TestInitChannelCacheRefreshesExtraDisplayAliasWithoutGetPricing(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+
+	RebuildExtraDisplayAliasCache([]ExtraDisplayContribution{{
+		Aliases: map[string]string{"gpt-4o": "stale-alias"},
+	}})
+	t.Cleanup(func() { RebuildExtraDisplayAliasCache(nil) })
+
+	real, ok := ResolveExtraDisplayAlias("stale-alias")
+	require.True(t, ok)
+	assert.Equal(t, "gpt-4o", real)
+
+	channel := &Channel{
+		Id:     501,
+		Type:   constant.ChannelTypeOpenAI,
+		Key:    "key-501",
+		Status: common.ChannelStatusEnabled,
+		Name:   "extra-display-alias-refresh",
+		Group:  "default",
+		Models: "gpt-4o",
+	}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		ExtraDisplayVendorID:   -1016,
+		ExtraDisplayModelNames: []string{"gpt-4o"},
+		ExtraDisplayAliases:    map[string]string{"gpt-4o": "xxx-5.5"},
+	})
+	require.NoError(t, DB.Create(channel).Error)
+	insertPricingEndpointAbility(t, 501, "gpt-4o")
+
+	InitChannelCache()
+
+	_, ok = ResolveExtraDisplayAlias("stale-alias")
+	assert.False(t, ok, "stale alias must be dropped without waiting for GetPricing")
+	real, ok = ResolveExtraDisplayAlias("xxx-5.5")
+	require.True(t, ok, "new alias must resolve after InitChannelCache")
+	assert.Equal(t, "gpt-4o", real)
 }
