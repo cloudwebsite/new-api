@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -90,4 +92,18 @@ func TestTaskToOpenAIVideoStatusAndCompletedAt(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInitTaskCopiesClientFacingEvenWhenOnlyOriginFieldsSet(t *testing.T) {
+	task := InitTask(constant.TaskPlatform("openai-image"), &commonRelay.RelayInfo{
+		UserId:                1,
+		UsingGroup:            "default",
+		OriginModelName:       "gpt-image-2",
+		ClientFacingModelName: "img-alias",
+		ChannelMeta:           &commonRelay.ChannelMeta{ChannelId: 7},
+	})
+	require.NotNil(t, task)
+	assert.Equal(t, "img-alias", task.Properties.ClientFacingModelName)
+	assert.Equal(t, "gpt-image-2", task.Properties.OriginModelName)
+	assert.Equal(t, 7, task.ChannelId)
 }

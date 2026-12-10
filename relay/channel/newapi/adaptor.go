@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/claude"
@@ -90,15 +91,56 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInf
 }
 
 func (a *Adaptor) ConvertRerankRequest(c *gin.Context, relayMode int, request dto.RerankRequest) (any, error) {
-	return nil, errors.New("endpoint not supported")
+	// New API / Sub2API 与 OpenAI 兼容，rerank 原样转发。
+	return a.openaiAdaptor.ConvertRerankRequest(c, relayMode, request)
 }
 
 func (a *Adaptor) ConvertAudioRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.AudioRequest) (io.Reader, error) {
-	return nil, errors.New("endpoint not supported")
+	// New API / Sub2API 与 OpenAI 兼容；额外展示别名解到真名后仍可能选中本渠道，
+	// 必须能转发 /v1/audio/speech（及 transcription/translation），不能硬拒绝。
+	return a.openaiAdaptor.ConvertAudioRequest(c, info, request)
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (any, error) {
-	return channel.DoApiRequest(a, c, info, requestBody)
+	// 与 openai 适配器一致：multipart 音频/图片编辑走表单，realtime 走 WebSocket。
+	switch selectRequestTransport(c, info) {
+	case requestTransportForm:
+		return channel.DoFormRequest(a, c, info, requestBody)
+	case requestTransportWSS:
+		return channel.DoWssRequest(a, c, info, requestBody)
+	default:
+		return channel.DoApiRequest(a, c, info, requestBody)
+	}
+}
+
+type requestTransport int
+
+const (
+	requestTransportAPI requestTransport = iota
+	requestTransportForm
+	requestTransportWSS
+)
+
+func selectRequestTransport(c *gin.Context, info *relaycommon.RelayInfo) requestTransport {
+	if info == nil {
+		return requestTransportAPI
+	}
+	if info.RelayMode == relayconstant.RelayModeAudioTranscription ||
+		info.RelayMode == relayconstant.RelayModeAudioTranslation ||
+		(info.RelayMode == relayconstant.RelayModeImagesEdits && !isJSONRequest(c)) {
+		return requestTransportForm
+	}
+	if info.RelayMode == relayconstant.RelayModeRealtime {
+		return requestTransportWSS
+	}
+	return requestTransportAPI
+}
+
+func isJSONRequest(c *gin.Context) bool {
+	if c == nil || c.Request == nil {
+		return false
+	}
+	return strings.HasPrefix(c.Request.Header.Get("Content-Type"), "application/json")
 }
 
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (usage any, err *types.NewAPIError) {

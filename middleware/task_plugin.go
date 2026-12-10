@@ -202,6 +202,7 @@ func PrepareTaskPluginRoute() gin.HandlerFunc {
 		if bodyValue, isObject := bodyObject["value"].(map[string]any); isObject {
 			claimedModel, _ = bodyValue["model"].(string)
 		}
+		rememberClientFacingModel(c, claimedModel)
 		hookStarted := time.Now()
 		var (
 			accepted         []pluginruntime.RouteBinding
@@ -524,6 +525,8 @@ func RouteTaskPluginEndpoint() gin.HandlerFunc {
 			return
 		}
 		if request.Model != "" {
+			// 必须在解别名改写 body 前记下入站名；否则图片/视频/Responses 日志会落成真名。
+			rememberClientFacingModel(c, request.Model)
 			resolved, rejected := resolveInboundModelName(c, request.Model)
 			if !rejected {
 				request.Model = resolved
@@ -619,6 +622,7 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 			return
 		}
 		claimedModel := modelRequest.Model
+		rememberClientFacingModel(c, claimedModel)
 		if strings.TrimSpace(claimedModel) == "" {
 			c.Set(contextKeyTaskPluginEndpointModel, *modelRequest)
 			c.Next()
@@ -1832,6 +1836,7 @@ func PrepareTaskPluginSubmit() gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": gin.H{"message": "model is required", "type": "invalid_request_error"}})
 			return
 		}
+		rememberClientFacingModel(c, modelName)
 		exactOwned := slices.Contains(plugin.Meta.Models, modelName)
 		exactAlias := false
 		if target, resolved := model.ResolveTaskModelAlias(generation, modelName); resolved && target.Alias == modelName && target.PluginKey == plugin.Meta.Key {

@@ -52,8 +52,8 @@ func Distribute() func(c *gin.Context) {
 			return
 		}
 		if modelRequest != nil && modelRequest.Model != "" {
-			clientFacing := strings.TrimSpace(modelRequest.Model)
-			common.SetContextKey(c, constant.ContextKeyClientFacingModel, clientFacing)
+			// 任务协议中间件可能已解别名并改写 body；已记下的入站名不可被 resolved_task_model 覆盖。
+			rememberClientFacingModel(c, modelRequest.Model)
 			// 限制开/关都解别名：真名与额外展示别名均可调用；日志仍存客户端原名。
 			resolved, rejected := resolveInboundModelName(c, modelRequest.Model)
 			if rejected {
@@ -155,11 +155,28 @@ func Distribute() func(c *gin.Context) {
 	}
 }
 
+// rememberClientFacingModel 记下解别名/改写 body 之前的客户端入站名（只写一次）。
+// 文本路径在 Distribute 里设置；图片等任务协议会先走 RouteTaskPluginEndpoint 解别名，必须更早记住。
+func rememberClientFacingModel(c *gin.Context, name string) {
+	if c == nil {
+		return
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	if strings.TrimSpace(common.GetContextKeyString(c, constant.ContextKeyClientFacingModel)) != "" {
+		return
+	}
+	common.SetContextKey(c, constant.ContextKeyClientFacingModel, name)
+}
+
 // resolveInboundModelName maps a client-facing masked model id back to the
 // channel/ability name before routing, and rewrites the JSON body so later
 // parsers see the real ability name. rejected means the client sent a real
 // keyword that must look like an unknown model while masking is on.
 func resolveInboundModelName(c *gin.Context, name string) (resolved string, rejected bool) {
+	rememberClientFacingModel(c, name)
 	resolved, rejected = service.ResolveInboundModelID(name)
 	if rejected || resolved == "" || resolved == strings.TrimSpace(name) {
 		return resolved, rejected

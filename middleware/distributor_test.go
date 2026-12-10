@@ -417,6 +417,81 @@ func TestDistributeAcceptsExtraDisplayAliasAndRealName(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, limitRealW.Code, limitRealW.Body.String())
 }
 
+// 任务协议会在 Distribute 之前解别名并改写 body / 写入 resolved_task_model；
+// ClientFacing 必须仍是客户端原名（与文本路径一致）。覆盖图片/视频/Responses 等入口。
+func TestClientFacingSurvivesTaskProtocolUnmaskBeforeDistribute(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	t.Cleanup(func() { model.RebuildExtraDisplayAliasCache(nil) })
+
+	db := setupChannelRoutingTestDB(t, "sqlite")
+	channel := &model.Channel{
+		Type:   constant.ChannelTypeOpenAI,
+		Key:    "multi-protocol-client-facing-routing-test",
+		Group:  "default",
+		Models: "gpt-image-2,sora-2,gpt-4o-mini,tts-1,text-embedding-3-small",
+		Status: common.ChannelStatusEnabled,
+	}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		ExtraDisplayVendorID: -1017,
+		ExtraDisplayModelNames: []string{
+			"gpt-image-2", "sora-2", "gpt-4o-mini", "tts-1", "text-embedding-3-small",
+		},
+		ExtraDisplayAliases: map[string]string{
+			"gpt-image-2":            "img-alias",
+			"sora-2":                 "vid-alias",
+			"gpt-4o-mini":            "resp-alias",
+			"tts-1":                  "audio-alias",
+			"text-embedding-3-small": "emb-alias",
+		},
+	})
+	require.NoError(t, db.Create(channel).Error)
+	require.NoError(t, channel.AddAbilities(db))
+	common.MemoryCacheEnabled = true
+	model.InitChannelCache()
+
+	cases := []struct {
+		name      string
+		path      string
+		alias     string
+		real      string
+		preUnmask bool // 模拟 Route/Prepare 先解别名
+	}{
+		{name: "image generations", path: "/v1/images/generations", alias: "img-alias", real: "gpt-image-2", preUnmask: true},
+		{name: "openai videos", path: "/v1/videos", alias: "vid-alias", real: "sora-2", preUnmask: true},
+		{name: "legacy video generations", path: "/v1/video/generations", alias: "vid-alias", real: "sora-2", preUnmask: true},
+		{name: "responses", path: "/v1/responses", alias: "resp-alias", real: "gpt-4o-mini", preUnmask: true},
+		{name: "audio speech distribute-only", path: "/v1/audio/speech", alias: "audio-alias", real: "tts-1", preUnmask: false},
+		{name: "embeddings distribute-only", path: "/v1/embeddings", alias: "emb-alias", real: "text-embedding-3-small", preUnmask: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			router.POST(tc.path, func(c *gin.Context) {
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+				common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+				if tc.preUnmask {
+					resolved, rejected := resolveInboundModelName(c, tc.alias)
+					require.False(t, rejected)
+					require.Equal(t, tc.real, resolved)
+					c.Set("resolved_task_model", resolved)
+				}
+			}, Distribute(), func(c *gin.Context) {
+				assert.Equal(t, tc.real, common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+				assert.Equal(t, tc.alias, common.GetContextKeyString(c, constant.ContextKeyClientFacingModel))
+				c.Status(http.StatusNoContent)
+			})
+			body := fmt.Sprintf(`{"model":%q}`, tc.alias)
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept-Language", "en")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		})
+	}
+}
+
 func TestTokenModelLimitAllowsExtraDisplayAlias(t *testing.T) {
 	model.RebuildExtraDisplayAliasCache([]model.ExtraDisplayContribution{{
 		ChannelID: 1,

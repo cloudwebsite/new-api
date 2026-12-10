@@ -276,22 +276,25 @@ type SyncTaskQueryParams struct {
 func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) *Task {
 	properties := Properties{}
 	privateData := TaskPrivateData{}
-	if relayInfo != nil && relayInfo.ChannelMeta != nil {
-		// A New API channel may rotate between several gateway tokens, so the
-		// task keeps the key that submitted it and polls with the same identity.
-		if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeGemini ||
-			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVertexAi ||
-			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeNewAPI {
-			privateData.Key = relayInfo.ChannelMeta.ApiKey
-		}
-		if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeTaskPlugin {
-			if credential, ok := jsplugin.ParseCredential(relayInfo.ChannelMeta.ApiKey); ok {
-				privateData.CredentialAccount = credential.AccountID
+	if relayInfo != nil {
+		if relayInfo.ChannelMeta != nil {
+			// A New API channel may rotate between several gateway tokens, so the
+			// task keeps the key that submitted it and polls with the same identity.
+			if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeGemini ||
+				relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVertexAi ||
+				relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeNewAPI {
+				privateData.Key = relayInfo.ChannelMeta.ApiKey
+			}
+			if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeTaskPlugin {
+				if credential, ok := jsplugin.ParseCredential(relayInfo.ChannelMeta.ApiKey); ok {
+					privateData.CredentialAccount = credential.AccountID
+				}
+			}
+			if relayInfo.ChannelMeta.UpstreamModelName != "" {
+				properties.UpstreamModelName = relayInfo.ChannelMeta.UpstreamModelName
 			}
 		}
-		if relayInfo.UpstreamModelName != "" {
-			properties.UpstreamModelName = relayInfo.UpstreamModelName
-		}
+		// Origin/ClientFacing 在 RelayInfo 上，不依赖 ChannelMeta；异步结算日志靠 ClientFacing。
 		if relayInfo.OriginModelName != "" {
 			properties.OriginModelName = relayInfo.OriginModelName
 		}
